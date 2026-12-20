@@ -71,14 +71,14 @@ def test_deck_list_header_only_with_decks():
     assert deck_list_html([]).count('class="head"') == 0
 
 
-def _typing_col(tmp_path):
+def _typing_col(tmp_path, back="<b>sun</b>"):
     col = Collection(str(tmp_path / "t.anki2"))
     model = col.models.by_name("Basic (type in the answer)")
     model["tmpls"][0]["qfmt"] = "{{Front}}\n\n{{type:Back}}"
     col.models.update_dict(model)
     did = col.decks.id("Typing")
     n = col.new_note(model)
-    n["Front"], n["Back"] = "sol", "<b>sun</b>"
+    n["Front"], n["Back"] = "sol", back
     col.add_note(n, did)
     return col, did
 
@@ -92,6 +92,14 @@ def test_type_in_the_answer_shows_an_input_and_a_comparison(tmp_path):
     out = compare_typed(col, card["cid"], "sum")
     assert 'id=typeans' in out and "typeBad" in out and "<b>" not in out  # the field's HTML is stripped
     assert "typeBad" not in compare_typed(col, card["cid"], "sun")
+    col.close()
+
+
+def test_type_in_the_answer_with_an_empty_field_drops_the_box(tmp_path):
+    col, did = _typing_col(tmp_path, back="")
+    card = next_card(col, did)["card"]
+    assert card["typing"] is False and "typeans" not in card["question"] + card["answer"]
+    assert "[[type:" not in card["question"] + card["answer"]
     col.close()
 
 

@@ -111,6 +111,27 @@ def test_media_files_are_served_safely(settings, tmp_path):
     assert c.get("/media/..%2Fsecret.mp3").status_code == 404
 
 
+def test_signed_media_works_without_the_cookie(settings, sync_server, tmp_path):
+    # The card frame runs deck scripts in an isolated origin, which doesn't send the sign-in cookie.
+    import dataclasses
+    _upload(settings, tmp_path, _french)
+    media = tmp_path / "media"
+    media.mkdir()
+    (media / "font.woff2").write_bytes(b"wOF2")
+    (media / "_deck.js").write_text("1")
+    c = TestClient(create_app(dataclasses.replace(settings, media_dir=media)))
+    r = c.post("/login", data={"username": "dev", "password": "pw"})
+    did = int(r.text.split("/study/deck/")[1].split('"')[0])
+    base = c.get(f"/api/decks/{did}/next").json()["media"]
+    assert base.startswith("/media/t/") and base.endswith("/")
+    c.post("/logout")
+    r = c.get(base + "font.woff2")
+    assert r.content == b"wOF2" and r.headers["access-control-allow-origin"] == "*"
+    assert c.get(base + "_deck.js").status_code == 200
+    assert c.get("/media/t/forged/font.woff2").status_code == 401
+    assert c.get(base + "notes.txt").status_code == 404
+
+
 def _french(col):
     basic = col.models.by_name("Basic")
     did = col.decks.id("French")

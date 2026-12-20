@@ -1,5 +1,7 @@
-// Anki review for any deck. Card HTML comes from the deck's
-// own templates and renders in a sandboxed frame (no scripts).
+// Anki review for any deck. Card HTML comes from the deck's own templates
+// and renders in a sandboxed frame: its scripts run, like in Anki, but in an
+// isolated origin that can't reach this page, the sign-in cookie or the API.
+// The frame talks to this page only through postMessage.
 (() => {
   "use strict";
   const DID = document.body.dataset.did;
@@ -7,7 +9,7 @@
   const bar = document.getElementById("bar");
   const doneBox = document.getElementById("done");
   const el = (id) => document.getElementById(id);
-  let cur = null, t0 = 0, answered = 0, revealed = false;
+  let cur = null, media = "/media/", t0 = 0, answered = 0, revealed = false;
 
   async function api(path, body) {
     const init = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
@@ -34,22 +36,68 @@
     " #typeans { width: 100%; box-sizing: border-box; line-height: 1.75; }" +
     " .typeGood { background: #afa; color: black; } .typeBad { background: #faa; color: black; }" +
     " .typeMissed { background: #ccc; color: black; }</style>";
-  function render(html) {
+  // Deck scripts can load media from this server and nothing else: no
+  // requests elsewhere, so a shared deck can't send your cards anywhere.
+  const O = location.origin;
+  const CSP = `default-src 'none'; script-src 'unsafe-inline' ${O}; style-src 'unsafe-inline' ${O}; ` +
+    `img-src ${O} data: blob:; media-src ${O} data: blob:; font-src ${O} data:`;
+  // What deck scripts written for desktop Anki expect to find.
+  const ANKI_GLOBALS = "var onUpdateHook = [], onShownHook = []; function pycmd() {}";
+  // Runs in the card after the deck's own HTML: Anki's reviewer hooks, and
+  // the keys, sound buttons and type-in-the-answer box, sent to this page.
+  const CARD_JS = `((FRONT) => {
+    const send = (m) => parent.postMessage(m, "*");
+    document.addEventListener("click", (e) => {
+      const a = e.target.closest && e.target.closest(".anki-play");
+      if (a) { e.preventDefault(); send({ kind: "play", src: a.dataset.src }); }
+    });
+    document.addEventListener("keydown", (e) => {
+      const t = e.target;
+      if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable) && e.key !== "Enter") return;
+      if (FRONT ? (e.key === " " || e.key === "Enter") : /^[1-4]$/.test(e.key)) {
+        e.preventDefault(); send({ kind: "key", key: e.key });
+      }
+    });
+    addEventListener("message", (e) => {
+      if (e.source !== parent || !e.data || e.data.kind !== "typed?") return;
+      const box = document.getElementById("typeans");
+      send({ kind: "typed", id: e.data.id, value: box && box.tagName === "INPUT" ? box.value : "" });
+    });
+    const box = document.getElementById("typeans");
+    if (box && box.tagName === "INPUT") box.focus();
+    for (const hook of [...onUpdateHook, ...onShownHook]) { try { hook(); } catch (err) { console.error(err); } }
+  })`;
+  const script = (js) => "<script>" + js + "<\/script>";
+  function render(html, front) {
     const night = document.documentElement.classList.contains("dark");
     frame.srcdoc = '<!doctype html><html><head><meta charset="utf-8">' +
-      '<meta name="viewport" content="width=device-width, initial-scale=1"><base href="/media/">' +
-      BASE + (night ? NIGHT : "") + "</head>" +
-      `<body class="card card${cur.ord + 1}${night ? " nightMode night_mode" : ""}">${html}</body></html>`;
+      `<meta http-equiv="Content-Security-Policy" content="${CSP}">` +
+      `<meta name="viewport" content="width=device-width, initial-scale=1"><base href="${media}">` +
+      BASE + (night ? NIGHT : "") + script(ANKI_GLOBALS) + "</head>" +
+      `<body class="card card${cur.ord + 1}${night ? " nightMode night_mode" : ""}">${html}` +
+      script(`${CARD_JS}(${front});`) + "</body></html>";
   }
-  frame.addEventListener("load", () => {
-    const doc = frame.contentDocument;
-    if (!doc) return;
-    doc.querySelectorAll(".anki-play").forEach((a) =>
-      a.addEventListener("click", (e) => { e.preventDefault(); play([a.dataset.src]); }));
-    doc.addEventListener("keydown", onKey);  // keys still work after tapping into the card
-    const box = doc.getElementById("typeans");
-    if (box && box.tagName === "INPUT") box.focus();
+
+  // Messages from the card frame; anything else posting here is ignored.
+  let typedId = 0;
+  const typedWaits = new Map();
+  addEventListener("message", (e) => {
+    if (e.source !== frame.contentWindow || !e.data) return;
+    const m = e.data;
+    if (m.kind === "play" && typeof m.src === "string") play([m.src]);
+    else if (m.kind === "key") onKey({ key: String(m.key), preventDefault() {} });
+    else if (m.kind === "typed" && typedWaits.has(m.id)) typedWaits.get(m.id)(String(m.value ?? ""));
   });
+  // Ask the card what was typed in its type-in-the-answer box.
+  function typedInCard() {
+    const id = ++typedId;
+    return new Promise((resolve) => {
+      const done = (v) => { typedWaits.delete(id); resolve(v); };
+      typedWaits.set(id, done);
+      setTimeout(() => done(""), 1000);
+      frame.contentWindow.postMessage({ kind: "typed?", id }, "*");
+    });
+  }
 
   function button(cls, label, sub, onclick) {
     const b = document.createElement("button");
@@ -73,6 +121,7 @@
     const r = await api(`/api/decks/${DID}/next`);
     setCounts(r.counts);
     cur = r.card;
+    media = r.media || media;
     revealed = false;
     if (!cur) {
       frame.hidden = true; doneBox.hidden = false; bar.replaceChildren();
@@ -80,15 +129,14 @@
       return;
     }
     t0 = Date.now();
-    render(cur.question);
+    render(cur.question, true);
     play(cur.audio.q);
     bar.replaceChildren(button("show", "Show answer", "Space", reveal));
   }
 
   // Type in the answer: what was typed, compared with the field by Anki's backend.
   async function typedAnswer(card) {
-    const box = frame.contentDocument && frame.contentDocument.getElementById("typeans");
-    const typed = box && box.tagName === "INPUT" ? box.value : "";
+    const typed = await typedInCard();
     try { return (await api("/api/decks/typed", { cid: card.cid, typed })).html; } catch (e) { console.error(e); return ""; }
   }
 
@@ -99,7 +147,7 @@
     let html = card.answer;
     if (card.typing) html = html.replace("<!--typeans-->", await typedAnswer(card));
     if (cur !== card) return;
-    render(html);
+    render(html, false);
     play(cur.audio.a);
     bar.replaceChildren(...cur.choices.map((c) => button(`r${c.rating}`, c.name, c.interval, () => answer(c.rating))));
   }
@@ -114,7 +162,6 @@
   }
 
   function onKey(e) {
-    if (e.target && e.target.id === "typeans" && e.key !== "Enter") return;  // typing the answer
     if ((e.key === " " || e.key === "Enter") && !revealed) { e.preventDefault(); reveal(); }
     else if (revealed && /^[1-4]$/.test(e.key)) { e.preventDefault(); answer(Number(e.key)); }
   }

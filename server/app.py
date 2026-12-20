@@ -9,6 +9,7 @@ import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+from itsdangerous import BadSignature, URLSafeTimedSerializer
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware import Middleware
@@ -37,10 +38,12 @@ LOGIN_ERROR = '<p class="err">Wrong username or password</p>'
 
 # Card media from the Anki media folder: a plain file name (any
 # script, no path separators) with a media extension.
-MEDIA_RE = re.compile(r"^[^/\\\x00]+\.(?:mp3|ogg|m4a|wav|woff2?|ttf|jpe?g|png|gif|webp|svg|mp4|webm)$", re.I)
+MEDIA_RE = re.compile(r"^[^/\\\x00]+\.(?:mp3|ogg|m4a|wav|woff2?|ttf|otf|jpe?g|png|gif|webp|svg|mp4|webm|js|css)$", re.I)
 # Deck media is user content: never let it run scripts on this origin.
 MEDIA_HEADERS = {"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
                  "X-Content-Type-Options": "nosniff"}
+# Signed media links last this long; each card fetch hands out a fresh one.
+MEDIA_TOKEN_AGE = 12 * 3600
 # Top bar: back to the deck list on the left (on inner pages); Settings and who is signed in on the right.
 NAV = ('<nav class="topbar"><span class="left">{back}</span>'
        '<span class="side"><a href="/settings" class="tab">⚙️ Settings</a><span class="who">👤 {user}</span>' + TOGGLE +
@@ -70,6 +73,20 @@ def create_app(settings: Settings) -> Starlette:
             if own.is_dir() and any(own.iterdir()):
                 return own
         return settings.media_dir
+
+    media_tokens = URLSafeTimedSerializer(settings.secret_key, salt="media")
+
+    def media_base(user: str) -> str:
+        """A media folder link for the card frame: deck scripts run there in an
+        isolated origin that doesn't send the sign-in cookie, so the link signs itself."""
+        return f"/media/t/{media_tokens.dumps(user)}/"
+
+    def media_response(user: str | None, name: str, headers: dict) -> Response:
+        root = media_root(user)
+        path = root / name if root and MEDIA_RE.match(name) and name not in (".", "..") else None
+        if not path or not path.is_file():
+            return PlainTextResponse("not found", status_code=404)
+        return FileResponse(path, headers=headers)
 
     def synced(user: str) -> str:
         """Sync on page load; the banner to show when it can't."""
@@ -136,12 +153,18 @@ def create_app(settings: Settings) -> Starlette:
     async def media_file(request: Request):
         if not signed_in(request):
             return PlainTextResponse("signed out", status_code=401)
-        name = request.path_params["name"]
-        root = media_root(signed_in(request))
-        path = root / name if root and MEDIA_RE.match(name) and name not in (".", "..") else None
-        if not path or not path.is_file():
-            return PlainTextResponse("not found", status_code=404)
-        return FileResponse(path, headers=MEDIA_HEADERS)
+        return media_response(signed_in(request), request.path_params["name"], MEDIA_HEADERS)
+
+    async def signed_media_file(request: Request):
+        try:
+            user = media_tokens.loads(request.path_params["token"], max_age=MEDIA_TOKEN_AGE)
+        except BadSignature:
+            return PlainTextResponse("signed out", status_code=401)
+        if not isinstance(user, str) or not store.exists(user):
+            return PlainTextResponse("signed out", status_code=401)
+        # Fonts from the card frame's isolated origin are CORS requests; the link is its own credential.
+        return media_response(user, request.path_params["name"],
+                              {**MEDIA_HEADERS, "Access-Control-Allow-Origin": "*"})
 
     def api(fn):
         """JSON endpoint for a signed-in profile; fn(col, body, request) runs in a
@@ -188,7 +211,7 @@ def create_app(settings: Settings) -> Starlette:
                             .replace("</head>", THEME_HEAD + "</head>"))
 
     def api_deck_next(col, body, request):
-        return next_card(col, request.path_params["did"])
+        return {**next_card(col, request.path_params["did"]), "media": media_base(signed_in(request))}
 
     def api_deck_answer(col, body, request):
         rating, cid = body.get("rating"), body.get("cid")
@@ -336,6 +359,7 @@ def create_app(settings: Settings) -> Starlette:
             Route("/api/decks/more", api(api_deck_more), methods=["POST"]),
             Route("/api/sync", api_sync, methods=["POST"]),
             Route("/media/{name}", media_file),
+            Route("/media/t/{token}/{name}", signed_media_file),
             Mount("/static", StaticFiles(directory=HERE / "static"), name="static"),
         ],
         middleware=[Middleware(SessionMiddleware, secret_key=settings.secret_key, session_cookie="anki_dashboard",

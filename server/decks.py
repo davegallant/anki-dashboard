@@ -88,6 +88,8 @@ def _type_field(col: Collection, card, text: str) -> dict | None:
     expected = note[name]
     if cloze:
         expected = col.extract_cloze_for_typing(expected, card.ord + 1)
+    if not expected:
+        return {"name": name, "missing": False, "empty": True}  # Anki drops the box
     return {"name": name, "missing": False, "expected": expected, "combining": combining,
             "style": f"font-family: '{html.escape(field['font'], quote=True)}'; font-size: {int(field['size'])}px;"}
 
@@ -95,7 +97,9 @@ def _type_field(col: Collection, card, text: str) -> dict | None:
 def _type_question(field: dict | None, text: str) -> str:
     if field is None:
         return text
-    if field["missing"]:
+    if field.get("empty"):
+        box = ""
+    elif field["missing"]:
         box = f"(type answer field {html.escape(field['name'])} not found)"
     else:
         box = f'<center><input type="text" id="typeans" autocomplete="off" style="{field["style"]}"></center>'
@@ -105,14 +109,14 @@ def _type_question(field: dict | None, text: str) -> str:
 def _type_answer(field: dict | None, text: str) -> str:
     if field is None:
         return text
-    return TYPE_RE.sub(lambda m: "" if field["missing"] else TYPEANS_SLOT, text)
+    return TYPE_RE.sub(lambda m: "" if field["missing"] or field.get("empty") else TYPEANS_SLOT, text)
 
 
 def compare_typed(col: Collection, cid: int, typed: str) -> str:
     """Anki's diff of what was typed against the field, for the back of the card."""
     card = col.get_card(cid)
     field = _type_field(col, card, card.question())
-    if field is None or field["missing"]:
+    if field is None or field["missing"] or field.get("empty"):
         return ""
     # The backend strips the field's HTML and sounds, and wraps the diff in <code id=typeans>.
     diff = col.compare_answer(field["expected"], typed, field["combining"])
@@ -136,7 +140,7 @@ def next_card(col: Collection, did: int) -> dict:
         "cid": card.id, "ord": card.ord,
         "question": _render(_type_question(field, question), sounds),
         "answer": _render(_type_answer(field, card.answer()), sounds),
-        "typing": bool(field and not field["missing"]),
+        "typing": bool(field and not field["missing"] and not field.get("empty")),
         "audio": sounds,
         "choices": choices(col, card.id),
     }}
