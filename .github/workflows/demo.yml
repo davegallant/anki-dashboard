@@ -1,0 +1,41 @@
+name: demo
+
+# Re-record docs/demo.gif when the UI or the demo script changes, and commit it
+# if it differs. Pushes made with GITHUB_TOKEN don't trigger workflows, so the
+# commit doesn't loop.
+on:
+  push:
+    branches: [main]
+    paths:
+      - server/**
+      - scripts/demo.py
+      - pyproject.toml
+      - uv.lock
+      - .github/workflows/demo.yml
+  workflow_dispatch:
+
+concurrency:
+  group: demo
+  cancel-in-progress: true
+
+jobs:
+  gif:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-color-emoji
+      - run: uv sync --frozen --group demo
+      - run: uv run playwright install --with-deps chromium
+      - run: uv run python scripts/demo.py docs/demo.gif
+      - name: Commit if changed
+        run: |
+          git add docs/demo.gif
+          if git diff --cached --quiet; then echo "demo.gif unchanged"; exit 0; fi
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -m "docs: update demo gif [skip ci]"
+          git pull --rebase origin main
+          git push origin HEAD:main

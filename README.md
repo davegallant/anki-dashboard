@@ -5,6 +5,8 @@ Sign in with a sync server account to see your decks like Anki's main screen,
 review them with Anki's own scheduler, and manage them. Everything goes
 through the sync server, so desktop Anki and AnkiDroid see the same progress.
 
+![Signing in, reviewing a deck, Settings and the dark theme](docs/demo.gif)
+
 - **Decks:** every deck with cards, with Anki's New / Learn / Due counts.
 - **Review:** Show answer (Space), then Again / Hard / Good / Easy (1–4).
   Cards use the deck's own templates, styling and media. Deck scripts don't
@@ -64,6 +66,7 @@ Needs [uv](https://docs.astral.sh/uv/) and [just](https://just.systems).
 ```bash
 just dev    # local sync server + app on http://localhost:8000; sign in as dev / pw
 just test   # uv run pytest
+just demo   # re-record docs/demo.gif from seeded decks (needs ffmpeg)
 ```
 
 `just dev` takes `ANKI_DASHBOARD_DEV_USERS` (space-separated `user:password`
@@ -71,7 +74,8 @@ pairs), `ANKI_DASHBOARD_PORT`, `ANKI_DASHBOARD_SYNC_PORT` and
 `ANKI_DASHBOARD_ANKI_PROFILE` (a desktop Anki profile folder whose media is
 served for cards).
 
-Pushes to `main` run the tests and publish `ghcr.io/davegallant/anki-dashboard`
+Pushes to `main` that touch `server/` or `scripts/demo.py` re-record
+`docs/demo.gif` in CI and commit it when it changes. Pushes to `main` also run the tests and publish `ghcr.io/davegallant/anki-dashboard`
 tagged `latest` and with the commit SHA.
 
 Keep the `anki` version in `pyproject.toml` in step with your sync server.

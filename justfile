@@ -26,3 +26,8 @@ dev:
 # Run the tests.
 test:
     uv run pytest
+
+# Re-record docs/demo.gif from seeded demo decks (needs ffmpeg).
+demo:
+    uv run --group demo playwright install chromium
+    uv run --group demo python scripts/demo.py
