@@ -2,6 +2,7 @@
 name = "anki-dashboard"
 version = "0.1.0"
 description = "Anki in the browser: your decks, Anki-style review and deck settings, on top of an Anki sync server."
+license = "MIT"
 requires-python = ">=3.13,<3.14"
 dependencies = [
     "anki==26.11",  # keep in step with your sync server version

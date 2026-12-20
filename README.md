@@ -75,3 +75,9 @@ Pushes to `main` run the tests and publish `ghcr.io/davegallant/anki-dashboard`
 tagged `latest` and with the commit SHA.
 
 Keep the `anki` version in `pyproject.toml` in step with your sync server.
+
+## License
+
+MIT, see [LICENSE](LICENSE). The app uses Anki's Python library
+([`anki`](https://pypi.org/project/anki/)), which is AGPL-3.0-or-later, so the
+published image, which bundles it, is distributed under the AGPL's terms too.
