@@ -11,6 +11,10 @@ from anki.scheduler.v3 import CardAnswer
 from anki.utils import ids2str
 
 PLAY_RE = re.compile(r"\[anki:play:([qa]):(\d+)\]")
+# Anki's type-in-the-answer marker: {{type:Field}}, {{type:cloze:Field}}, {{type:nc:Field}}.
+TYPE_RE = re.compile(r"\[\[type:(.+?)\]\]")
+# Where the comparison goes on the back; the review page fills it in.
+TYPEANS_SLOT = "<!--typeans-->"
 RATINGS = {1: CardAnswer.AGAIN, 2: CardAnswer.HARD, 3: CardAnswer.GOOD, 4: CardAnswer.EASY}
 
 
@@ -66,6 +70,55 @@ def _render(text: str, sounds: dict[str, list[str]]) -> str:
     return PLAY_RE.sub(sub, text)
 
 
+def _type_field(col: Collection, card, text: str) -> dict | None:
+    """The card's type-in-the-answer field, like Anki's reviewer: its name, the
+    expected answer, its font, and whether to compare combining characters."""
+    m = TYPE_RE.search(text)
+    if not m:
+        return None
+    name, cloze, combining = m.group(1), False, True
+    if name.startswith("cloze:"):
+        name, cloze = name[6:], True
+    if name.startswith("nc:"):
+        name, combining = name[3:], False
+    note = card.note()
+    field = next((f for f in note.note_type()["flds"] if f["name"] == name), None)
+    if field is None:
+        return {"name": name, "missing": True}
+    expected = note[name]
+    if cloze:
+        expected = col.extract_cloze_for_typing(expected, card.ord + 1)
+    return {"name": name, "missing": False, "expected": expected, "combining": combining,
+            "style": f"font-family: '{html.escape(field['font'], quote=True)}'; font-size: {int(field['size'])}px;"}
+
+
+def _type_question(field: dict | None, text: str) -> str:
+    if field is None:
+        return text
+    if field["missing"]:
+        box = f"(type answer field {html.escape(field['name'])} not found)"
+    else:
+        box = f'<center><input type="text" id="typeans" autocomplete="off" style="{field["style"]}"></center>'
+    return TYPE_RE.sub(lambda m: box, text)
+
+
+def _type_answer(field: dict | None, text: str) -> str:
+    if field is None:
+        return text
+    return TYPE_RE.sub(lambda m: "" if field["missing"] else TYPEANS_SLOT, text)
+
+
+def compare_typed(col: Collection, cid: int, typed: str) -> str:
+    """Anki's diff of what was typed against the field, for the back of the card."""
+    card = col.get_card(cid)
+    field = _type_field(col, card, card.question())
+    if field is None or field["missing"]:
+        return ""
+    # The backend strips the field's HTML and sounds, and wraps the diff in <code id=typeans>.
+    diff = col.compare_answer(field["expected"], typed, field["combining"])
+    return f'<div style="{field["style"]}">{diff}</div>'
+
+
 def next_card(col: Collection, did: int) -> dict:
     col.decks.select(did)
     q = col.sched.get_queued_cards(fetch_limit=1)
@@ -77,10 +130,13 @@ def next_card(col: Collection, did: int) -> dict:
         return {"counts": counts, "card": None, "more": held}
     card = col.get_card(q.cards[0].card.id)
     sounds = {"q": _sounds(card.question_av_tags()), "a": _sounds(card.answer_av_tags())}
+    question = card.question()
+    field = _type_field(col, card, question)
     return {"counts": counts, "card": {
         "cid": card.id, "ord": card.ord,
-        "question": _render(card.question(), sounds),
-        "answer": _render(card.answer(), sounds),
+        "question": _render(_type_question(field, question), sounds),
+        "answer": _render(_type_answer(field, card.answer()), sounds),
+        "typing": bool(field and not field["missing"]),
         "audio": sounds,
         "choices": choices(col, card.id),
     }}

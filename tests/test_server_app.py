@@ -129,6 +129,8 @@ def test_other_decks_tab_and_review(settings, sync_server, tmp_path):
     assert page.status_code == 200 and f'data-did="{did}"' in page.text and "French" in page.text
     nxt = c.get(f"/api/decks/{did}/next").json()
     assert nxt["counts"]["new"] == 1 and "chat" in nxt["card"]["question"]
+    assert c.post("/api/decks/typed", json={"cid": nxt["card"]["cid"], "typed": "x"}).json() == {"html": ""}
+    assert c.post("/api/decks/typed", json={"cid": "1", "typed": "x"}).status_code == 400
     ok = c.post("/api/decks/answer", json={"cid": nxt["card"]["cid"], "rating": 3, "ms": 2000})
     assert ok.json() == {"ok": True}
     assert c.get(f"/api/decks/{did}/next").json()["counts"]["new"] == 0

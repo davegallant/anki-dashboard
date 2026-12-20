@@ -22,7 +22,7 @@ from .profiles import ProfileStore
 from .remind import loop as remind_loop
 from .settings import Settings
 from .theme import HEAD as THEME_HEAD, TOGGLE
-from .decks import answer, deck_list_html, next_card, other_decks
+from .decks import answer, compare_typed, deck_list_html, next_card, other_decks
 from .importdeck import (Busy, DeckImportError, Jobs, add_deck, check_url, clear_temp, receive,
                          temp_path, validate)
 from .manage import delete_deck, manage_page, more_today, set_hidden, set_limit
@@ -198,6 +198,13 @@ def create_app(settings: Settings) -> Starlette:
         answer(col, cid, rating, int(body.get("ms", 0)))
         return {"ok": True}
 
+    def api_deck_typed(col, body, request):
+        cid, typed = body.get("cid"), body.get("typed", "")
+        if not isinstance(cid, int) or not isinstance(typed, str):
+            return JSONResponse({"error": "bad answer"}, status_code=400)
+        card_or_404(col, cid)
+        return {"html": compare_typed(col, cid, typed[:2000])}
+
     def api_deck_more(col, body, request):
         did = body.get("did")
         if not isinstance(did, int):
@@ -325,6 +332,7 @@ def create_app(settings: Settings) -> Starlette:
             Route("/study/deck/{did:int}", study_deck),
             Route("/api/decks/{did:int}/next", api(api_deck_next)),
             Route("/api/decks/answer", api(api_deck_answer), methods=["POST"]),
+            Route("/api/decks/typed", api(api_deck_typed), methods=["POST"]),
             Route("/api/decks/more", api(api_deck_more), methods=["POST"]),
             Route("/api/sync", api_sync, methods=["POST"]),
             Route("/media/{name}", media_file),

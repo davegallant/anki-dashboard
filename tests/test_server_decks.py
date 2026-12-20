@@ -1,7 +1,7 @@
 # tests/test_server_decks.py
 from anki.collection import Collection
 
-from server.decks import answer, deck_list_html, next_card, other_decks
+from server.decks import TYPEANS_SLOT, answer, compare_typed, deck_list_html, next_card, other_decks
 
 
 def _col(tmp_path):
@@ -69,3 +69,34 @@ def test_deck_list_header_only_with_decks():
     page = deck_list_html([{"id": 5, "name": "Kaishi", "depth": 0, "new": 20, "learn": 0, "review": 0}])
     assert 'href="/study/deck/5"' in page and page.count('class="head"') == 1
     assert deck_list_html([]).count('class="head"') == 0
+
+
+def _typing_col(tmp_path):
+    col = Collection(str(tmp_path / "t.anki2"))
+    model = col.models.by_name("Basic (type in the answer)")
+    model["tmpls"][0]["qfmt"] = "{{Front}}\n\n{{type:Back}}"
+    col.models.update_dict(model)
+    did = col.decks.id("Typing")
+    n = col.new_note(model)
+    n["Front"], n["Back"] = "sol", "<b>sun</b>"
+    col.add_note(n, did)
+    return col, did
+
+
+def test_type_in_the_answer_shows_an_input_and_a_comparison(tmp_path):
+    col, did = _typing_col(tmp_path)
+    card = next_card(col, did)["card"]
+    assert card["typing"] is True
+    assert '<input type="text" id="typeans"' in card["question"] and "[[type:" not in card["question"]
+    assert TYPEANS_SLOT in card["answer"] and "[[type:" not in card["answer"]
+    out = compare_typed(col, card["cid"], "sum")
+    assert 'id=typeans' in out and "typeBad" in out and "<b>" not in out  # the field's HTML is stripped
+    assert "typeBad" not in compare_typed(col, card["cid"], "sun")
+    col.close()
+
+
+def test_cards_without_typing(tmp_path):
+    col, verbs = _col(tmp_path)
+    card = next_card(col, verbs)["card"]
+    assert card["typing"] is False and TYPEANS_SLOT not in card["answer"]
+    col.close()

@@ -29,7 +29,11 @@
     " .nightMode a { color: #8ab4ff; }</style>";
   // Anki's reviewer gives the card a 20px margin; we add more on top so
   // big first-line text clears the top bar. The deck's own CSS still wins.
-  const BASE = "<style>body { margin: 48px 20px 20px; overflow-wrap: break-word; }</style>";
+  // Type in the answer: the input and diff styles from Anki's reviewer.
+  const BASE = "<style>body { margin: 48px 20px 20px; overflow-wrap: break-word; }" +
+    " #typeans { width: 100%; box-sizing: border-box; line-height: 1.75; }" +
+    " .typeGood { background: #afa; color: black; } .typeBad { background: #faa; color: black; }" +
+    " .typeMissed { background: #ccc; color: black; }</style>";
   function render(html) {
     const night = document.documentElement.classList.contains("dark");
     frame.srcdoc = '<!doctype html><html><head><meta charset="utf-8">' +
@@ -43,6 +47,8 @@
     doc.querySelectorAll(".anki-play").forEach((a) =>
       a.addEventListener("click", (e) => { e.preventDefault(); play([a.dataset.src]); }));
     doc.addEventListener("keydown", onKey);  // keys still work after tapping into the card
+    const box = doc.getElementById("typeans");
+    if (box && box.tagName === "INPUT") box.focus();
   });
 
   function button(cls, label, sub, onclick) {
@@ -79,10 +85,21 @@
     bar.replaceChildren(button("show", "Show answer", "Space", reveal));
   }
 
-  function reveal() {
+  // Type in the answer: what was typed, compared with the field by Anki's backend.
+  async function typedAnswer(card) {
+    const box = frame.contentDocument && frame.contentDocument.getElementById("typeans");
+    const typed = box && box.tagName === "INPUT" ? box.value : "";
+    try { return (await api("/api/decks/typed", { cid: card.cid, typed })).html; } catch (e) { console.error(e); return ""; }
+  }
+
+  async function reveal() {
     if (!cur || revealed) return;
     revealed = true;
-    render(cur.answer);
+    const card = cur;
+    let html = card.answer;
+    if (card.typing) html = html.replace("<!--typeans-->", await typedAnswer(card));
+    if (cur !== card) return;
+    render(html);
     play(cur.audio.a);
     bar.replaceChildren(...cur.choices.map((c) => button(`r${c.rating}`, c.name, c.interval, () => answer(c.rating))));
   }
@@ -97,6 +114,7 @@
   }
 
   function onKey(e) {
+    if (e.target && e.target.id === "typeans" && e.key !== "Enter") return;  // typing the answer
     if ((e.key === " " || e.key === "Enter") && !revealed) { e.preventDefault(); reveal(); }
     else if (revealed && /^[1-4]$/.test(e.key)) { e.preventDefault(); answer(Number(e.key)); }
   }
