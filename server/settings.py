@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import time as _time
 from dataclasses import dataclass
 from datetime import time
 from pathlib import Path
@@ -52,3 +53,11 @@ class Settings:
             public_url=os.environ.get("ANKI_DASHBOARD_PUBLIC_URL", ""),
             import_max_mb=int(os.environ.get("ANKI_DASHBOARD_IMPORT_MAX_MB", "500")),
         )
+
+
+def use_timezone(tz: ZoneInfo) -> None:
+    """Run the process in `tz`. Anki rolls the day over at 4 AM in the local
+    time zone (and stores it in the collection), so a UTC container would
+    start tomorrow's reviews and new-card limits hours early."""
+    os.environ["TZ"] = tz.key
+    _time.tzset()
