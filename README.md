@@ -9,7 +9,7 @@ through the sync server, so desktop Anki and AnkiDroid see the same progress.
 - **Review:** Show answer (Space), then Again / Hard / Good / Easy (1–4).
   Cards use the deck's own templates, styling and media. Deck scripts don't
   run, and typed-answer fields show as plain text. When today's new cards are
-  used up, "+10 new cards today" raises Anki's "Today only" limit.
+  used up, "Add 10 more new cards today" raises Anki's "Today only" limit.
 - **Settings:** add a shared deck from a direct `.apkg` link (such as a GitHub
   release download) or an uploaded file; set each deck's new cards per day
   (Anki's "This deck" limit); hide a deck in this app; delete a deck. Added
