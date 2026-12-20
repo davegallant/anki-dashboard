@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Anki Dashboard · Sign in</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<style>
+  body { min-height: 100vh; display: grid; place-items: center; }
+  form { background: var(--sh-card); padding: 32px; border-radius: 24px; width: min(360px, 90vw);
+         box-shadow: 0 1px 3px rgba(0,0,0,.12); display: grid; gap: 14px; }
+  h1 { margin: 0; font-size: 28px; text-align: center; }
+  input { font: inherit; font-size: 20px; padding: 12px 14px; border-radius: 14px; border: 2px solid var(--sh-line);
+          background: var(--sh-bg); color: var(--sh-ink); }
+  button { font: inherit; font-size: 20px; padding: 14px; border: 0; border-radius: 14px; background: var(--sh-accent); color: #fff; cursor: pointer; }
+  .err { color: var(--sh-bad); margin: 0; text-align: center; }
+  main { display: grid; justify-items: center; gap: 16px; padding: 16px 0; }
+  .brand { display: flex; align-items: center; gap: 10px; font-size: 22px; font-weight: bold; }
+  .brand img { width: 40px; height: 40px; }
+  .note { color: var(--sh-mute); font-size: 14px; margin: 0; text-align: center; }
+</style></head>
+<body>
+<main>
+<div class="brand"><img src="/static/favicon.svg" alt="">Anki Dashboard</div>
+<form method="post" action="/login">
+  <h1>Sign in</h1>
+  <p class="note">with your Anki sync server account</p>
+  {error}
+  <input name="username" placeholder="Username" autocomplete="username" autocapitalize="off" required>
+  <input name="password" type="password" placeholder="Password" autocomplete="current-password" required>
+  <button>Sign in</button>
+</form>
+</main>
+{footer}
+</body></html>

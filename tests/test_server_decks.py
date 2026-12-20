@@ -1,0 +1,71 @@
+# tests/test_server_decks.py
+from anki.collection import Collection
+
+from server.decks import answer, deck_list_html, next_card, other_decks
+
+
+def _col(tmp_path):
+    col = Collection(str(tmp_path / "c.anki2"))
+    basic = col.models.by_name("Basic")
+    verbs = col.decks.id("French::Verbs")
+    for i in range(2):
+        n = col.new_note(basic)
+        n["Front"], n["Back"] = f"q{i} <img src='a.jpg'> [sound:x.mp3]", f"a{i}"
+        col.add_note(n, verbs)
+    spanish = col.decks.id("Spanish")
+    n = col.new_note(basic)
+    n["Front"], n["Back"] = "sol", "sun"
+    col.add_note(n, spanish)
+    return col, verbs
+
+
+def test_other_decks_lists_every_deck_with_cards(tmp_path):
+    col, verbs = _col(tmp_path)
+    decks = other_decks(col)  # the empty Default deck is left out
+    assert [(d["name"], d["depth"]) for d in decks] == [("French", 0), ("Verbs", 1), ("Spanish", 0)]
+    assert decks[1]["id"] == verbs and decks[1]["new"] == 2
+    page = deck_list_html(decks)
+    assert f'href="/study/deck/{verbs}"' in page and "French" in page
+    col.close()
+
+
+def test_next_card_renders_and_answers(tmp_path):
+    col, verbs = _col(tmp_path)
+    r = next_card(col, verbs)
+    assert r["counts"]["new"] == 2
+    card = r["card"]
+    assert card["question"].startswith("<style>")
+    assert 'class="anki-play"' in card["question"] and 'data-src="x.mp3"' in card["question"]
+    assert "[anki:play" not in card["answer"] and 'data-src="x.mp3"' in card["answer"]
+    assert card["audio"] == {"q": ["x.mp3"], "a": []}  # the back's own sounds only
+    assert [c["name"] for c in card["choices"]] == ["Again", "Hard", "Good", "Easy"]
+    answer(col, card["cid"], 3, 3000)
+    assert next_card(col, verbs)["counts"]["new"] == 1
+    col.close()
+
+
+def test_next_card_empty_deck(tmp_path):
+    col = Collection(str(tmp_path / "e.anki2"))
+    did = col.decks.id("Empty")
+    assert next_card(col, did) == {"counts": {"new": 0, "learn": 0, "review": 0}, "card": None, "more": False}
+    col.close()
+
+
+def test_next_card_offers_more_when_the_limit_holds_new_cards_back(tmp_path):
+    col = Collection(str(tmp_path / "m.anki2"))
+    note = col.new_note(col.models.by_name("Basic"))
+    note["Front"], note["Back"] = "q", "a"
+    did = col.decks.id("Spanish")
+    col.add_note(note, did)
+    deck = col.decks.get(did)
+    deck["newLimit"] = 0
+    col.decks.save(deck)
+    r = next_card(col, did)
+    assert r["card"] is None and r["more"] is True
+    col.close()
+
+
+def test_deck_list_header_only_with_decks():
+    page = deck_list_html([{"id": 5, "name": "Kaishi", "depth": 0, "new": 20, "learn": 0, "review": 0}])
+    assert 'href="/study/deck/5"' in page and page.count('class="head"') == 1
+    assert deck_list_html([]).count('class="head"') == 0

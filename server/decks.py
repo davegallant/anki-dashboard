@@ -1,0 +1,114 @@
+"""Plain Anki for every deck: a deck list and Anki's own review queue."""
+
+from __future__ import annotations
+
+import html
+import re
+import time
+
+from anki.collection import Collection
+from anki.scheduler.v3 import CardAnswer
+from anki.utils import ids2str
+
+PLAY_RE = re.compile(r"\[anki:play:([qa]):(\d+)\]")
+RATINGS = {1: CardAnswer.AGAIN, 2: CardAnswer.HARD, 3: CardAnswer.GOOD, 4: CardAnswer.EASY}
+
+
+def choices(col: Collection, cid: int) -> list[dict]:
+    """Anki's four answer buttons with the interval each would give."""
+    labels = col.sched.describe_next_states(col._backend.get_scheduling_states(cid))
+    names = ["Again", "Hard", "Good", "Easy"]
+    return [{"rating": i + 1, "name": names[i], "interval": labels[i]} for i in range(4)]
+
+
+def answer(col: Collection, cid: int, rating: int, ms: int) -> None:
+    """Answer through Anki's scheduler; `ms` is capped at 60 s like Anki."""
+    card = col.get_card(cid)
+    card.timer_started = time.time() - max(0, min(ms, 60000)) / 1000
+    states = col._backend.get_scheduling_states(cid)
+    col.sched.answer_card(col.sched.build_answer(card=card, states=states, rating=RATINGS[rating]))
+
+
+def other_decks(col: Collection, include_hidden: bool = False) -> list[dict]:
+    """Every deck with cards, in Anki's tree order. Counts are Anki's own
+    (with daily limits), so a parent includes its subdecks."""
+    from .manage import hidden_ids
+    hidden = hidden_ids(col)
+    out: list[dict] = []
+
+    def walk(node, depth: int, under_hidden: bool = False) -> None:
+        for child in node.children:
+            if col.decks.card_count(col.decks.deck_and_child_ids(child.deck_id), include_subdecks=False) == 0:
+                continue  # an empty Default
+            is_hidden = under_hidden or child.deck_id in hidden
+            if is_hidden and not include_hidden:
+                continue
+            out.append({"id": child.deck_id, "name": child.name, "depth": depth, "hidden": is_hidden,
+                        "new": child.new_count, "learn": child.learn_count, "review": child.review_count})
+            walk(child, depth + 1, is_hidden)
+
+    walk(col.sched.deck_due_tree(), 0)
+    return out
+
+
+def _sounds(tags) -> list[str]:
+    return [t.filename for t in tags if getattr(t, "filename", None)]
+
+
+def _render(text: str, sounds: dict[str, list[str]]) -> str:
+    """Swap Anki's play markers for buttons the review page wires up."""
+    def sub(m: re.Match) -> str:
+        side, i = m.group(1), int(m.group(2))
+        names = sounds[side]
+        if i >= len(names):
+            return ""
+        return f'<a class="anki-play" href="#" data-src="{html.escape(names[i], quote=True)}">🔊</a>'
+    return PLAY_RE.sub(sub, text)
+
+
+def next_card(col: Collection, did: int) -> dict:
+    col.decks.select(did)
+    q = col.sched.get_queued_cards(fetch_limit=1)
+    counts = {"new": q.new_count, "learn": q.learning_count, "review": q.review_count}
+    if not q.cards:
+        # New cards left that today's limit held back: the done screen offers more.
+        held = q.new_count == 0 and bool(col.db.scalar(
+            f"select 1 from cards where queue = 0 and did in {ids2str(col.decks.deck_and_child_ids(did))} limit 1"))
+        return {"counts": counts, "card": None, "more": held}
+    card = col.get_card(q.cards[0].card.id)
+    sounds = {"q": _sounds(card.question_av_tags()), "a": _sounds(card.answer_av_tags())}
+    return {"counts": counts, "card": {
+        "cid": card.id, "ord": card.ord,
+        "question": _render(card.question(), sounds),
+        "answer": _render(card.answer(), sounds),
+        "audio": sounds,
+        "choices": choices(col, card.id),
+    }}
+
+
+DECK_PAGE = """<style>
+.decks {{ max-width: 680px; margin: 8px auto 32px; padding: 0 16px; font-size: 18px; color: var(--sh-ink, #3b2f2a); }}
+.decks .head, .decks .deck {{ display: flex; gap: 12px; align-items: center; padding: 12px 16px; }}
+.decks .head {{ color: var(--sh-mute, #8a7a70); font-size: 14px; }}
+.decks .deck {{ background: var(--sh-card, #fff); border-radius: 14px; margin: 6px 0; text-decoration: none; color: inherit;
+  box-shadow: 0 1px 3px rgba(0,0,0,.08); }}
+.decks .name {{ flex: 1; }}
+.decks .n {{ width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }}
+.decks .new {{ color: #1f6fd1; }} .decks .learn {{ color: #d14b1f; }} .decks .due {{ color: #2fb67c; }}
+.decks .n.zero {{ color: var(--sh-mute, #8a7a70); opacity: .45; }}
+</style>
+<div class="decks">{rows}</div>"""
+
+
+def deck_list_html(decks: list[dict]) -> str:
+    """Home: every deck, like Anki's deck list."""
+    def n(value: int, cls: str) -> str:
+        return f'<span class="n {cls}{" zero" if value == 0 else ""}">{value}</span>'
+    rows = "".join(
+        f'<a class="deck" href="/study/deck/{d["id"]}" style="padding-left:{16 + d["depth"] * 24}px">'
+        f'<span class="name">{html.escape(d["name"])}</span>'
+        f'{n(d["new"], "new")}{n(d["learn"], "learn")}{n(d["review"], "due")}</a>'
+        for d in decks)
+    head = ('<div class="head"><span class="name">Deck</span><span class="n">New</span>'
+            '<span class="n">Learn</span><span class="n">Due</span></div>') if decks else ""
+    return DECK_PAGE.format(rows=head + rows)

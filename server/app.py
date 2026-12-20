@@ -1,0 +1,337 @@
+"""Starlette app: sign-in, sync on open, the deck list, review, settings and their API."""
+
+from __future__ import annotations
+
+import asyncio
+import html
+import logging
+import re
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from starlette.applications import Starlette
+from starlette.concurrency import run_in_threadpool
+from starlette.middleware import Middleware
+from starlette.middleware.sessions import SessionMiddleware
+from starlette.requests import Request
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
+
+from .profiles import ProfileStore
+from .remind import loop as remind_loop
+from .settings import Settings
+from .theme import HEAD as THEME_HEAD, TOGGLE
+from .decks import answer, deck_list_html, next_card, other_decks
+from .importdeck import (Busy, DeckImportError, Jobs, add_deck, check_url, clear_temp, receive,
+                         temp_path, validate)
+from .manage import delete_deck, manage_page, more_today, set_hidden, set_limit
+from .sync import SyncConflict, login, sync
+
+log = logging.getLogger("anki_dashboard")
+HERE = Path(__file__).parent
+LOGIN_HTML = (HERE / "templates" / "login.html").read_text(encoding="utf-8")
+REVIEW_HTML = (HERE / "static" / "review.html").read_text(encoding="utf-8")
+LOGIN_ERROR = '<p class="err">Wrong username or password</p>'
+
+
+# Card media from the Anki media folder: a plain file name (any
+# script, no path separators) with a media extension.
+MEDIA_RE = re.compile(r"^[^/\\\x00]+\.(?:mp3|ogg|m4a|wav|woff2?|ttf|jpe?g|png|gif|webp|svg|mp4|webm)$", re.I)
+# Deck media is user content: never let it run scripts on this origin.
+MEDIA_HEADERS = {"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
+                 "X-Content-Type-Options": "nosniff"}
+# Top bar: back to the deck list on the left (on inner pages); Settings and who is signed in on the right.
+NAV = ('<nav class="topbar"><span class="left">{back}</span>'
+       '<span class="side"><a href="/settings" class="tab">⚙️ Settings</a><span class="who">👤 {user}</span>' + TOGGLE +
+       '<form method="post" action="/logout" style="margin:0"><button class="out">Sign out ↪</button></form>'
+       '</span></nav>')
+BACK = '<a href="/" class="tab">← Decks</a>'
+SHELL = """<!doctype html><html lang="{lang}"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title}</title><link rel="icon" href="/static/favicon.svg" type="image/svg+xml">""" + THEME_HEAD.replace("{", "{{").replace("}", "}}") + """</head><body>{banner}{body}{shim}{footer}</body></html>"""
+FOOTER = ('<footer style="text-align:center;font:12px sans-serif;opacity:.5;padding:16px 16px 24px">'
+          '{}</footer>')
+BANNER = '<div class="banner">{}</div>'
+
+
+class CardNotFound(Exception):
+    pass
+
+
+def create_app(settings: Settings) -> Starlette:
+    store = ProfileStore(settings)
+    footer = FOOTER.format(html.escape(settings.version))
+
+    def media_root(user: str | None) -> Path | None:
+        """The signed-in profile's synced media, else ANKI_DASHBOARD_MEDIA_DIR (local dev)."""
+        if user:
+            own = store.media_dir(user)
+            if own.is_dir() and any(own.iterdir()):
+                return own
+        return settings.media_dir
+
+    def synced(user: str) -> str:
+        """Sync on page load; the banner to show when it can't."""
+        try:
+            sync(store, settings, user)
+        except SyncConflict:
+            return BANNER.format("This account needs a full sync from desktop Anki. Studying still works here.")
+        except Exception:  # sync server unreachable, auth expired, ...
+            log.exception("sync failed for %s", user)
+            return BANNER.format("Offline: progress will sync later.")
+        return ""
+
+    def deck_home(user: str) -> tuple[str, str]:
+        """(banner, body): every deck."""
+        banner = synced(user)
+        with store.open_col(user) as col:
+            decks = other_decks(col)
+        nav = NAV.format(back="", user=html.escape(user))
+        if not decks:
+            return banner + nav, ('<p style="font-size:20px;padding:24px;text-align:center">No decks in this account yet. '
+                                  '<a href="/settings">Add a deck</a></p>')
+        return banner + nav, deck_list_html(decks)
+
+    async def home(request: Request):
+        user = request.session.get("user")
+        if not user or not store.exists(user):
+            return RedirectResponse("/login", status_code=302)
+        banner, body = await run_in_threadpool(deck_home, user)
+        return HTMLResponse(SHELL.format(lang="en", title="Anki Dashboard", banner=banner, body=body, shim="",
+                                         footer=footer))
+
+    async def login_page(request: Request):
+        # Post/redirect/get: Back and Refresh never resubmit the password form.
+        if request.method == "GET":
+            user = request.session.get("user")
+            if user and store.exists(user):
+                return RedirectResponse("/", status_code=303)
+            page = LOGIN_HTML.replace("{footer}", footer)
+            page = page.replace("{error}", LOGIN_ERROR if request.query_params.get("error") else "")
+            page = page.replace("</head>", THEME_HEAD + "</head>")
+            return HTMLResponse(page, headers={"Cache-Control": "no-store"})
+        form = await request.form()
+        user = str(form.get("username", "")).strip()
+        password = str(form.get("password", ""))
+        try:
+            await run_in_threadpool(login, store, settings, user, password)
+        except Exception as e:
+            log.info("failed sign-in for %r: %s", user, e)
+            return RedirectResponse("/login?error=1", status_code=303)
+        request.session["user"] = user
+        return RedirectResponse("/", status_code=303)
+
+    async def logout(request: Request):
+        request.session.clear()
+        return RedirectResponse("/login", status_code=303)
+
+    async def healthz(request: Request):
+        return PlainTextResponse("ok")
+
+    def signed_in(request: Request) -> str | None:
+        user = request.session.get("user")
+        return user if user and store.exists(user) else None
+
+    async def media_file(request: Request):
+        if not signed_in(request):
+            return PlainTextResponse("signed out", status_code=401)
+        name = request.path_params["name"]
+        root = media_root(signed_in(request))
+        path = root / name if root and MEDIA_RE.match(name) and name not in (".", "..") else None
+        if not path or not path.is_file():
+            return PlainTextResponse("not found", status_code=404)
+        return FileResponse(path, headers=MEDIA_HEADERS)
+
+    def api(fn):
+        """JSON endpoint for a signed-in profile; fn(col, body, request) runs in a
+        worker thread with the profile's collection open."""
+        async def endpoint(request: Request):
+            user = signed_in(request)
+            if not user:
+                return JSONResponse({"error": "signed out"}, status_code=401)
+            body = await request.json() if request.method == "POST" else {}
+
+            def run():
+                with store.open_col(user) as col:
+                    return fn(col, body, request)
+            try:
+                out = await run_in_threadpool(run)
+                return out if isinstance(out, Response) else JSONResponse(out)
+            except CardNotFound:
+                return JSONResponse({"error": "no such card"}, status_code=404)
+        return endpoint
+
+    def card_or_404(col, cid):
+        try:
+            return col.get_card(int(cid))
+        except Exception as e:  # anki raises NotFoundError
+            raise CardNotFound(cid) from e
+
+    async def study_deck(request: Request):
+        user = signed_in(request)
+        if not user:
+            return RedirectResponse("/login", status_code=302)
+        did = request.path_params["did"]
+
+        def name():
+            with store.open_col(user) as col:
+                try:
+                    deck = col.decks.get(did, default=False)
+                except Exception:
+                    deck = None
+                return deck["name"] if deck else None
+        title = await run_in_threadpool(name)
+        if title is None:
+            return RedirectResponse("/", status_code=302)
+        return HTMLResponse(REVIEW_HTML.replace("{did}", str(did)).replace("{title}", html.escape(title))
+                            .replace("</head>", THEME_HEAD + "</head>"))
+
+    def api_deck_next(col, body, request):
+        return next_card(col, request.path_params["did"])
+
+    def api_deck_answer(col, body, request):
+        rating, cid = body.get("rating"), body.get("cid")
+        if rating not in (1, 2, 3, 4) or not isinstance(cid, int):
+            return JSONResponse({"error": "bad answer"}, status_code=400)
+        card_or_404(col, cid)
+        answer(col, cid, rating, int(body.get("ms", 0)))
+        return {"ok": True}
+
+    def api_deck_more(col, body, request):
+        did = body.get("did")
+        if not isinstance(did, int):
+            return JSONResponse({"error": "bad deck"}, status_code=400)
+        try:
+            return {"limit": more_today(col, did)}
+        except ValueError as e:
+            return JSONResponse({"error": str(e)}, status_code=404)
+
+    def settings_html(user: str, body: str) -> str:
+        return SHELL.format(lang="en", title="Anki Dashboard · Settings", banner=NAV.format(back=BACK, user=html.escape(user)),
+                            body=body, shim="", footer=footer)
+
+    async def settings_page(request: Request):
+        user = signed_in(request)
+        if not user:
+            return RedirectResponse("/login", status_code=302)
+        if request.method == "GET":
+            def render():
+                with store.open_col(user) as col:
+                    return manage_page(col, msg=request.query_params.get("msg", "")[:200])
+            return HTMLResponse(settings_html(user, await run_in_threadpool(render)))
+        form = await request.form()
+        action = str(form.get("action", ""))
+        try:
+            did = int(form.get("did", "0"))
+        except ValueError:
+            did = 0
+
+        def act():
+            with store.open_col(user) as col:
+                if action in ("hide", "show") and did:
+                    set_hidden(col, did, action == "hide")
+                    done = "Hidden." if action == "hide" else "Shown again."
+                elif action == "limit" and did:
+                    try:
+                        set_limit(col, did, str(form.get("limit", "")))
+                        done = "Saved."
+                    except ValueError as e:
+                        return 400, manage_page(col, error=str(e))
+                elif action == "delete" and did:
+                    try:
+                        delete_deck(col, did)
+                    except ValueError as e:
+                        return 400, manage_page(col, error=str(e))
+                    done = "Deleted."
+                else:
+                    return 400, manage_page(col, error="Unknown action.")
+            try:
+                sync(store, settings, user)
+            except Exception:  # offline or conflict: the change syncs later
+                log.exception("sync after %s failed for %s", action, user)
+            return 303, done
+        status, out = await run_in_threadpool(act)
+        if status == 303:
+            from urllib.parse import quote
+            return RedirectResponse(f"/settings?msg={quote(out)}" if out else "/settings", status_code=303)
+        return HTMLResponse(settings_html(user, out), status_code=status)
+
+    jobs = Jobs()
+    clear_temp(settings)
+
+    async def deck_import(request: Request):
+        user = signed_in(request)
+        if not user:
+            return JSONResponse({"error": "signed out"}, status_code=401)
+        if request.method == "GET":
+            job = jobs.get(user)
+            return JSONResponse(job.as_dict() if job else {"stage": None})
+        if jobs.running(user):
+            return JSONResponse({"error": str(Busy())}, status_code=409)
+        path = temp_path(settings, user)
+        url = None
+        try:
+            if request.headers.get("content-type", "").startswith("application/octet-stream"):
+                await receive(request.stream(), path, settings.import_max_bytes)
+                await run_in_threadpool(validate, path)
+            else:
+                async with request.form() as form:
+                    url = str(form.get("url", "")).strip()
+                if not url:
+                    raise DeckImportError("Paste a link or pick a file.")
+                await run_in_threadpool(check_url, url)
+            jobs.start(user, lambda job: add_deck(store, settings, user, job, path, url))
+        except (DeckImportError, Busy) as e:
+            path.unlink(missing_ok=True)
+            return JSONResponse({"error": str(e)}, status_code=409 if isinstance(e, Busy) else 400)
+        except BaseException:
+            path.unlink(missing_ok=True)  # e.g. the browser went away mid-upload
+            raise
+        return JSONResponse({"ok": True}, status_code=202)
+
+    async def api_sync(request: Request):
+        user = signed_in(request)
+        if not user:
+            return JSONResponse({"error": "signed out"}, status_code=401)
+        try:
+            return JSONResponse({"status": await run_in_threadpool(sync, store, settings, user)})
+        except SyncConflict:
+            return JSONResponse({"status": "conflict"})
+        except Exception:
+            log.exception("sync failed for %s", user)
+            return JSONResponse({"status": "offline"})
+
+    @asynccontextmanager
+    async def lifespan(app):
+        task = asyncio.create_task(remind_loop(store, settings)) if settings.reminders else None
+        yield
+        if task:
+            task.cancel()
+        store.close_all()
+
+    app = Starlette(
+        lifespan=lifespan,
+        routes=[
+            Route("/", home),
+            Route("/course/{key}", lambda r: RedirectResponse("/", status_code=301)),  # old dashboards
+            Route("/login", login_page, methods=["GET", "POST"]),
+            Route("/logout", logout, methods=["POST"]),
+            Route("/healthz", healthz),
+            Route("/favicon.ico", lambda r: RedirectResponse("/static/favicon.svg", status_code=301)),
+            Route("/settings", settings_page, methods=["GET", "POST"]),
+            Route("/settings/import", deck_import, methods=["GET", "POST"]),
+            Route("/decks", lambda r: RedirectResponse("/settings", status_code=301)),  # its old address
+            Route("/study/deck/{did:int}", study_deck),
+            Route("/api/decks/{did:int}/next", api(api_deck_next)),
+            Route("/api/decks/answer", api(api_deck_answer), methods=["POST"]),
+            Route("/api/decks/more", api(api_deck_more), methods=["POST"]),
+            Route("/api/sync", api_sync, methods=["POST"]),
+            Route("/media/{name}", media_file),
+            Mount("/static", StaticFiles(directory=HERE / "static"), name="static"),
+        ],
+        middleware=[Middleware(SessionMiddleware, secret_key=settings.secret_key, session_cookie="anki_dashboard",
+                               max_age=180 * 86400, same_site="lax", https_only=settings.secure_cookies)],
+    )
+    app.state.store = store
+    return app

@@ -1,0 +1,91 @@
+"""Per-profile storage: encrypted sync key and a long-lived Anki collection."""
+
+from __future__ import annotations
+
+import json
+import re
+import threading
+from contextlib import contextmanager
+from pathlib import Path
+
+from anki.collection import Collection
+from anki.sync import SyncAuth
+from cryptography.fernet import Fernet
+
+from .settings import Settings
+
+NAME_RE = re.compile(r"^[A-Za-z0-9_.@-]{1,64}$")
+
+
+class ProfileStore:
+    def __init__(self, settings: Settings):
+        self.root = settings.data / "profiles"
+        self.fernet = Fernet(settings.secret_key.encode())
+        self._locks: dict[str, threading.Lock] = {}
+        self._guard = threading.Lock()
+        self._cols: dict[str, Collection] = {}
+
+    def _dir(self, user: str) -> Path:
+        if not NAME_RE.match(user) or user in (".", ".."):
+            raise ValueError(f"bad username: {user!r}")
+        d = self.root / user
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+    def col_path(self, user: str) -> Path:
+        return self._dir(user) / "collection.anki2"
+
+    def exists(self, user: str) -> bool:
+        return NAME_RE.match(user) is not None and (self.root / user / "auth").exists()
+
+    def save_auth(self, user: str, hkey: str, endpoint: str) -> None:
+        blob = json.dumps({"hkey": hkey, "endpoint": endpoint}).encode()
+        p = self._dir(user) / "auth"
+        p.write_bytes(self.fernet.encrypt(blob))
+        p.chmod(0o600)
+
+    def auth(self, user: str) -> SyncAuth:
+        d = json.loads(self.fernet.decrypt((self._dir(user) / "auth").read_bytes()))
+        return SyncAuth(hkey=d["hkey"], endpoint=d["endpoint"])
+
+    def _lock(self, user: str) -> threading.Lock:
+        with self._guard:
+            return self._locks.setdefault(user, threading.Lock())
+
+    def media_dir(self, user: str) -> Path:
+        return self._dir(user) / "collection.media"
+
+    @contextmanager
+    def open_col(self, user: str):
+        """The profile's collection, kept open so background media sync can
+        run. Callers hold the profile lock while they use it."""
+        path = self.col_path(user)
+        with self._lock(user):
+            col = self._cols.get(user)
+            if col is None or col.db is None:
+                col = self._cols[user] = Collection(str(path))
+            yield col
+
+    @contextmanager
+    def login_col(self, user: str):
+        """A collection to sign in with: the open one if a page holds it
+        (a second handle on the same file fails), else a throwaway one, so
+        failed sign-ins for unknown names don't keep collections open."""
+        with self._lock(user):
+            col = self._cols.get(user)
+            if col is not None and col.db is not None:
+                yield col
+                return
+        col = Collection(str(self.col_path(user)))
+        try:
+            yield col
+        finally:
+            col.close()
+
+    def close_all(self) -> None:
+        for user in list(self._cols):
+            with self._lock(user):
+                col = self._cols.pop(user, None)
+                if col is not None and col.db is not None:
+                    col.abort_media_sync()
+                    col.close()

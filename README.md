@@ -1,0 +1,77 @@
+# Anki Dashboard
+
+Anki in the browser, on top of an [Anki sync server](https://docs.ankiweb.net/sync-server.html).
+Sign in with a sync server account to see your decks like Anki's main screen,
+review them with Anki's own scheduler, and manage them. Everything goes
+through the sync server, so desktop Anki and AnkiDroid see the same progress.
+
+- **Decks:** every deck with cards, with Anki's New / Learn / Due counts.
+- **Review:** Show answer (Space), then Again / Hard / Good / Easy (1–4).
+  Cards use the deck's own templates, styling and media. Deck scripts don't
+  run, and typed-answer fields show as plain text. When today's new cards are
+  used up, "+10 new cards today" raises Anki's "Today only" limit.
+- **Settings:** add a shared deck from a direct `.apkg` link (such as a GitHub
+  release download) or an uploaded file; set each deck's new cards per day
+  (Anki's "This deck" limit); hide a deck in this app; delete a deck. Added
+  decks import in the background and sync, media included. Links to private
+  or internal addresses are refused.
+- **Reminders (optional):** a daily [Gotify](https://gotify.net) message
+  listing each deck with cards due.
+- Light, dark and auto themes.
+
+## Run it
+
+```bash
+docker run -p 8000:8000 -v anki-dashboard:/data \
+  -e ANKI_DASHBOARD_SECRET_KEY="$(python3 -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')" \
+  -e ANKI_DASHBOARD_SYNC_ENDPOINT=https://sync.example.com/ \
+  ghcr.io/davegallant/anki-dashboard:latest
+```
+
+Keep the secret key stable: it encrypts stored sync keys and signs session
+cookies. The app runs one worker and keeps each account's collection open, so
+run a single replica. Each account's collection and media live under
+`/data/profiles/<user>/`.
+
+| Env | Default | Meaning |
+|---|---|---|
+| `ANKI_DASHBOARD_SECRET_KEY` | required | Fernet key |
+| `ANKI_DASHBOARD_SYNC_ENDPOINT` | `http://127.0.0.1:27701/` | sync server URL, with trailing slash |
+| `ANKI_DASHBOARD_DATA` | `/data` in the image | accounts, collections and synced media |
+| `ANKI_DASHBOARD_SECURE_COOKIES` | `1` in the image | set `0` only for plain-HTTP testing |
+| `ANKI_DASHBOARD_PORT` | `8000` | port to listen on |
+| `ANKI_DASHBOARD_IMPORT_MAX_MB` | `500` | largest deck file Settings accepts |
+| `ANKI_DASHBOARD_MEDIA_DIR` | unset | Anki media folder used when an account has no synced media (local development) |
+
+Reminders are off unless the first three are set. At each reminder time the
+app syncs each listed account and sends one message listing every top-level
+deck with cards due, as Anki's deck list counts them. Nothing is sent when
+nothing is due.
+
+| Env | Default | Meaning |
+|---|---|---|
+| `ANKI_DASHBOARD_GOTIFY_URL` | unset | Gotify server, e.g. `https://gotify.example.com` |
+| `ANKI_DASHBOARD_GOTIFY_TOKEN` | unset | Gotify application token |
+| `ANKI_DASHBOARD_REMIND_USERS` | unset | comma-separated accounts (each must have signed in once) |
+| `ANKI_DASHBOARD_REMIND_AT` | `18:00` | comma-separated times, e.g. `08:00,18:00` |
+| `ANKI_DASHBOARD_TZ` | `UTC` | time zone for the reminder times |
+| `ANKI_DASHBOARD_PUBLIC_URL` | unset | opened when the notification is tapped |
+
+## Development
+
+Needs [uv](https://docs.astral.sh/uv/) and [just](https://just.systems).
+
+```bash
+just dev    # local sync server + app on http://localhost:8000; sign in as dev / pw
+just test   # uv run pytest
+```
+
+`just dev` takes `ANKI_DASHBOARD_DEV_USERS` (space-separated `user:password`
+pairs), `ANKI_DASHBOARD_PORT`, `ANKI_DASHBOARD_SYNC_PORT` and
+`ANKI_DASHBOARD_ANKI_PROFILE` (a desktop Anki profile folder whose media is
+served for cards).
+
+Pushes to `main` run the tests and publish `ghcr.io/davegallant/anki-dashboard`
+tagged `latest` and with the commit SHA.
+
+Keep the `anki` version in `pyproject.toml` in step with your sync server.
