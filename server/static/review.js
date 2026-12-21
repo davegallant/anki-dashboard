@@ -43,9 +43,12 @@
     `img-src ${O} data: blob:; media-src ${O} data: blob:; font-src ${O} data:`;
   // What deck scripts written for desktop Anki expect to find.
   const ANKI_GLOBALS = "var onUpdateHook = [], onShownHook = []; function pycmd() {}";
-  // Runs in the card after the deck's own HTML: Anki's reviewer hooks, and
-  // the keys, sound buttons and type-in-the-answer box, sent to this page.
-  const CARD_JS = `((FRONT) => {
+  // The card frame loads once and each side's HTML is swapped in, like Anki's
+  // own reviewer: big deck fonts download once, not on every card. This runs
+  // in it: Anki's reviewer hooks, the deck's scripts on each swap, and the
+  // keys, sound buttons and type-in-the-answer box, sent to this page.
+  const CARD_JS = `(() => {
+    let front = true, queue = Promise.resolve();
     const send = (m) => parent.postMessage(m, "*");
     document.addEventListener("click", (e) => {
       const a = e.target.closest && e.target.closest(".anki-play");
@@ -54,28 +57,60 @@
     document.addEventListener("keydown", (e) => {
       const t = e.target;
       if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable) && e.key !== "Enter") return;
-      if (FRONT ? (e.key === " " || e.key === "Enter") : /^[1-4]$/.test(e.key)) {
+      if (front ? (e.key === " " || e.key === "Enter") : /^[1-4]$/.test(e.key)) {
         e.preventDefault(); send({ kind: "key", key: e.key });
       }
     });
-    addEventListener("message", (e) => {
-      if (e.source !== parent || !e.data || e.data.kind !== "typed?") return;
+    async function show(m) {
+      front = m.front;
+      document.body.className = m.cls;
+      document.getElementById("night").disabled = !m.night;
+      onUpdateHook.length = 0; onShownHook.length = 0;
+      const qa = document.getElementById("qa");
+      qa.innerHTML = m.html;
+      // Scripts set with innerHTML don't run: swap in fresh ones, in order.
+      for (const old of [...qa.querySelectorAll("script")]) {
+        const s = document.createElement("script");
+        for (const a of old.attributes) s.setAttribute(a.name, a.value);
+        s.textContent = old.textContent;
+        const loaded = s.src ? new Promise((r) => { s.onload = s.onerror = r; }) : null;
+        old.replaceWith(s);
+        if (loaded) await loaded;
+      }
+      scrollTo(0, 0);
       const box = document.getElementById("typeans");
-      send({ kind: "typed", id: e.data.id, value: box && box.tagName === "INPUT" ? box.value : "" });
+      if (box && box.tagName === "INPUT") box.focus();
+      for (const hook of [...onUpdateHook, ...onShownHook]) { try { hook(); } catch (err) { console.error(err); } }
+    }
+    addEventListener("message", (e) => {
+      if (e.source !== parent || !e.data) return;
+      if (e.data.kind === "show") queue = queue.then(() => show(e.data)).catch(console.error);
+      else if (e.data.kind === "typed?") {
+        const box = document.getElementById("typeans");
+        send({ kind: "typed", id: e.data.id, value: box && box.tagName === "INPUT" ? box.value : "" });
+      }
     });
-    const box = document.getElementById("typeans");
-    if (box && box.tagName === "INPUT") box.focus();
-    for (const hook of [...onUpdateHook, ...onShownHook]) { try { hook(); } catch (err) { console.error(err); } }
-  })`;
+    send({ kind: "ready" });
+  })()`;
   const script = (js) => "<script>" + js + "<\/script>";
-  function render(html, front) {
-    const night = document.documentElement.classList.contains("dark");
+  // The frame is rebuilt only when the media link changes (every few hours).
+  let shellMedia = null, shellReady = null, onReady = () => {};
+  function shell() {
+    if (shellMedia === media) return shellReady;
+    shellMedia = media;
+    shellReady = new Promise((r) => { onReady = r; });
     frame.srcdoc = '<!doctype html><html><head><meta charset="utf-8">' +
       `<meta http-equiv="Content-Security-Policy" content="${CSP}">` +
       `<meta name="viewport" content="width=device-width, initial-scale=1"><base href="${media}">` +
-      BASE + (night ? NIGHT : "") + script(ANKI_GLOBALS) + "</head>" +
-      `<body class="card card${cur.ord + 1}${night ? " nightMode night_mode" : ""}">${html}` +
-      script(`${CARD_JS}(${front});`) + "</body></html>";
+      BASE + NIGHT.replace("<style>", '<style id="night">') + script(ANKI_GLOBALS) + "</head>" +
+      '<body class="card"><div id="qa"></div>' + script(CARD_JS) + "</body></html>";
+    return shellReady;
+  }
+  async function render(html, front) {
+    const night = document.documentElement.classList.contains("dark");
+    await shell();
+    frame.contentWindow.postMessage({ kind: "show", html, front, night,
+      cls: `card card${cur.ord + 1}${night ? " nightMode night_mode" : ""}` }, "*");
   }
 
   // Messages from the card frame; anything else posting here is ignored.
@@ -84,7 +119,8 @@
   addEventListener("message", (e) => {
     if (e.source !== frame.contentWindow || !e.data) return;
     const m = e.data;
-    if (m.kind === "play" && typeof m.src === "string") play([m.src]);
+    if (m.kind === "ready") onReady();
+    else if (m.kind === "play" && typeof m.src === "string") play([m.src]);
     else if (m.kind === "key") onKey({ key: String(m.key), preventDefault() {} });
     else if (m.kind === "typed" && typedWaits.has(m.id)) typedWaits.get(m.id)(String(m.value ?? ""));
   });
@@ -129,7 +165,7 @@
       return;
     }
     t0 = Date.now();
-    render(cur.question, true);
+    await render(cur.question, true);
     play(cur.audio.q);
     bar.replaceChildren(button("show", "Show answer", "Space", reveal));
   }
@@ -147,7 +183,7 @@
     let html = card.answer;
     if (card.typing) html = html.replace("<!--typeans-->", await typedAnswer(card));
     if (cur !== card) return;
-    render(html, false);
+    await render(html, false);
     play(cur.audio.a);
     bar.replaceChildren(...cur.choices.map((c) => button(`r${c.rating}`, c.name, c.interval, () => answer(c.rating))));
   }

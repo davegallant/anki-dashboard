@@ -6,6 +6,7 @@ import asyncio
 import html
 import logging
 import re
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -40,8 +41,9 @@ LOGIN_ERROR = '<p class="err">Wrong username or password</p>'
 # script, no path separators) with a media extension.
 MEDIA_RE = re.compile(r"^[^/\\\x00]+\.(?:mp3|ogg|m4a|wav|woff2?|ttf|otf|jpe?g|png|gif|webp|svg|mp4|webm|js|css)$", re.I)
 # Deck media is user content: never let it run scripts on this origin.
+# Cached a day: deck fonts can be several megabytes.
 MEDIA_HEADERS = {"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
-                 "X-Content-Type-Options": "nosniff"}
+                 "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=86400"}
 # Signed media links last this long; each card fetch hands out a fresh one.
 MEDIA_TOKEN_AGE = 12 * 3600
 # Top bar: back to the deck list on the left (on inner pages); Settings and who is signed in on the right.
@@ -75,11 +77,17 @@ def create_app(settings: Settings) -> Starlette:
         return settings.media_dir
 
     media_tokens = URLSafeTimedSerializer(settings.secret_key, salt="media")
+    media_links: dict[str, tuple[float, str]] = {}
 
     def media_base(user: str) -> str:
         """A media folder link for the card frame: deck scripts run there in an
-        isolated origin that doesn't send the sign-in cookie, so the link signs itself."""
-        return f"/media/t/{media_tokens.dumps(user)}/"
+        isolated origin that doesn't send the sign-in cookie, so the link signs itself.
+        The same link is handed out for half its life, so the frame and cache keep it."""
+        minted, link = media_links.get(user, (0.0, ""))
+        if time.time() - minted > MEDIA_TOKEN_AGE / 2:
+            minted, link = time.time(), f"/media/t/{media_tokens.dumps(user)}/"
+            media_links[user] = (minted, link)
+        return link
 
     def media_response(user: str | None, name: str, headers: dict) -> Response:
         root = media_root(user)
