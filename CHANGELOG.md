@@ -1,0 +1,34 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/). Each release is published as
+`ghcr.io/davegallant/anki-dashboard:<version>`.
+
+## [Unreleased]
+
+## [0.0.1] - 2026-12-20
+
+First release: Anki in the browser on top of an Anki sync server.
+
+### Added
+
+- Deck list with Anki's New / Learn / Due counts.
+- Review with Show answer (Space), then Again / Hard / Good / Easy (1–4).
+- Cards use the deck's own templates, styling and media.
+- Deck scripts run in an isolated frame that can't reach your account or
+  send data anywhere.
+- Type-in-the-answer cards, compared like in Anki.
+- "Add 10 more new cards today" when today's new cards are used up.
+- Settings: add a shared deck from an `.apkg` link or upload, and set each
+  deck's new cards per day.
+- Container images for release tags (`v*`), with the version in the footer.
+
+### Fixed
+
+- Anki's day rolls over in `ANKI_DASHBOARD_TZ`, not the container's UTC.
+- Showing the answer no longer lags on decks with large fonts: the card frame
+  loads once, so deck fonts download once instead of on every card.
+
+[Unreleased]: https://github.com/davegallant/anki-dashboard/compare/v0.0.1...HEAD
+[0.0.1]: https://github.com/davegallant/anki-dashboard/releases/tag/v0.0.1
