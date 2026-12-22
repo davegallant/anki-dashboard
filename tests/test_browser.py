@@ -1,0 +1,259 @@
+# tests/test_browser.py
+"""The pages in a real browser: `just test-browser`.
+
+Skipped when there is no Chromium to run, unless ANKI_DASHBOARD_BROWSER_TESTS=1
+(as in CI). ANKI_DASHBOARD_CHROMIUM picks a Chromium other than Playwright's own."""
+
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.request
+
+import pytest
+from anki.collection import Collection
+from cryptography.fernet import Fernet
+
+from tests import syncserver
+
+REQUIRED = os.environ.get("ANKI_DASHBOARD_BROWSER_TESTS") == "1"
+if REQUIRED:
+    import playwright.sync_api as pw
+else:
+    pw = pytest.importorskip("playwright.sync_api")
+
+SVG = ('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="lightblue"/></svg>')
+
+
+def _seed(path, media, endpoint):
+    """One deck per test, so they don't share review progress."""
+    col = Collection(str(path / "seed.anki2"))
+    basic = col.models.by_name("Basic")
+
+    def add(deck, front, back="back", model=basic):
+        note = col.new_note(model)
+        note["Front"], note["Back"] = front, back
+        col.add_note(note, col.decks.id(deck))
+    for i in range(14):
+        add("Undo", f"undo{i:02}")
+    for i in range(3):
+        add("Menu", f"menu{i}")
+        add("Counts", f"count{i}")
+    add("Math", r"Area \(\pi r^2\) \(\ce{H2O}\)", r"\[\frac13\]")
+    spoken = col.models.copy(basic)
+    spoken["tmpls"][0]["qfmt"] = "{{tts en_US:Front}} {{Front}}"
+    col.models.update_dict(spoken)
+    add("Speech", "hello [sound:x.mp3]", model=spoken)
+    (media / "map.svg").write_text(SVG)
+    (path / "map.svg").write_text(SVG)
+    col._backend.add_image_occlusion_notetype()
+    occlusion = col.models.by_name("Image Occlusion")
+    col.decks.select(col.decks.id("Occlusion"))
+    col._backend.add_image_occlusion_note(
+        image_path=str(path / "map.svg"), header="", back_extra="", tags=[], notetype_id=occlusion["id"],
+        occlusions="{{c1::image-occlusion:rect:left=.1:top=.1:width=.2:height=.2:oi=1}}"
+                   "{{c2::image-occlusion:rect:left=.6:top=.6:width=.2:height=.2:oi=1}}")
+    cards = col.find_cards('"note:Image Occlusion"')
+    assert len(cards) == 2
+    col.set_deck(cards, col.decks.id("Occlusion"))
+    auth = col.sync_login("dev", "pw", endpoint)
+    col.close_for_full_sync()
+    col.full_upload_or_download(auth=auth, server_usn=None, upload=True)
+    col.close()
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with pw.sync_playwright() as p:
+        try:
+            b = p.chromium.launch(executable_path=os.environ.get("ANKI_DASHBOARD_CHROMIUM") or None)
+        except pw.Error as e:
+            if REQUIRED:
+                raise
+            pytest.skip(f"no Chromium to run: {str(e).splitlines()[0]}")
+        yield b
+        b.close()
+
+
+@pytest.fixture(scope="module")
+def base(browser, tmp_path_factory):
+    tmp = tmp_path_factory.mktemp("browser")
+    media = tmp / "media"
+    media.mkdir()
+    sync_proc, endpoint = syncserver.start(tmp / "syncbase")
+    app = None
+    try:
+        _seed(tmp, media, endpoint)
+        port = syncserver.free_port()
+        app = subprocess.Popen([sys.executable, "-m", "server"], env={
+            **os.environ, "ANKI_DASHBOARD_SECRET_KEY": Fernet.generate_key().decode(), "ANKI_DASHBOARD_SYNC_ENDPOINT": endpoint,
+            "ANKI_DASHBOARD_DATA": str(tmp / "data"), "ANKI_DASHBOARD_PORT": str(port), "ANKI_DASHBOARD_MEDIA_DIR": str(media),
+            "ANKI_DASHBOARD_SECURE_COOKIES": "0"})
+        url = f"http://127.0.0.1:{port}"
+        for _ in range(200):
+            try:
+                urllib.request.urlopen(url + "/healthz", timeout=1)
+                break
+            except OSError:
+                time.sleep(0.1)
+        yield url
+    finally:
+        for proc in (app, sync_proc):
+            if proc:
+                proc.terminate()
+                proc.wait(10)
+
+
+@pytest.fixture
+def page(browser, base):
+    context = browser.new_context(base_url=base, viewport={"width": 900, "height": 700})
+    page = context.new_page()
+    page.set_default_timeout(10_000)
+    page.goto("/login")
+    page.fill("input[name=username]", "dev")
+    page.fill("input[name=password]", "pw")
+    page.click("form button")
+    page.wait_for_selector("a.deck")
+    yield page
+    context.close()
+
+
+def _open(page, deck):
+    page.click(f"a.deck:has-text('{deck}')")
+    page.wait_for_selector("#bar .show")
+
+
+def _qa(page):
+    return page.frame_locator("#card").locator("#qa")
+
+
+def _shows(page, text):
+    pw.expect(_qa(page)).to_contain_text(text)
+
+
+def _answer(page, key="4"):
+    page.keyboard.press("Space")
+    page.wait_for_selector(f"#bar .r{key}")
+    page.keyboard.press(key)
+    page.wait_for_function("!document.querySelector('#bar .r1')")
+
+
+def test_undo_every_answer_even_right_after_a_sync(page):
+    _open(page, "Undo")
+    for i in range(7):
+        _shows(page, f"undo{i:02}")
+        _answer(page)
+        _shows(page, f"undo{i + 1:02}")
+        _qa(page).click()  # keys work from inside the card too
+        page.keyboard.press("Control+z")
+        _shows(page, f"undo{i:02}")
+        _answer(page)  # two answers a card, so the sync before the 11th comes right before one that is undone
+
+
+def test_bury_suspend_and_flag(page):
+    _open(page, "Menu")
+    _shows(page, "menu0")
+    page.click("#menu summary")
+    page.click("#flags button:nth-child(4)")
+    pw.expect(page.locator("#flag")).to_be_visible()
+    page.keyboard.press("-")
+    _shows(page, "menu1")
+    pw.expect(page.locator("#flag")).to_be_hidden()
+    page.click("#menu summary")
+    page.click("[data-action=suspend]")
+    _shows(page, "menu2")
+    for text in ("menu1", "menu0"):
+        page.click("#undo")
+        _shows(page, text)
+    pw.expect(page.locator("#flag")).to_be_visible()
+
+
+def test_the_current_count_is_underlined_and_undo_works_when_done(page):
+    _open(page, "Counts")
+    current = page.locator(".counts [aria-current]")
+    pw.expect(current).to_have_id("new")
+    for _ in range(3):
+        _answer(page, "1")
+    pw.expect(current).to_have_id("learn")
+    for _ in range(3):
+        _answer(page)
+    pw.expect(page.locator("#done")).to_be_visible()
+    pw.expect(current).to_have_count(0)
+    page.click("#undo")
+    page.wait_for_selector("#bar .show")
+
+
+def test_formulas_render_without_other_servers(page, base):
+    elsewhere = []
+    page.on("request", lambda r: elsewhere.append(r.url) if re.match("https?:", r.url) and not r.url.startswith(base) else None)
+    _open(page, "Math")
+    formulas = _qa(page).locator("mjx-container")
+    pw.expect(formulas).to_have_count(2)
+    page.keyboard.press("Space")
+    pw.expect(formulas).to_have_count(3)
+    pw.expect(_qa(page).locator("mjx-merror")).to_have_count(0)
+    assert "\\(" not in _qa(page).inner_text() and elsewhere == []
+
+
+def test_speech_then_sound(page):
+    # Headless Chromium has no voices, so record what would be said.
+    page.add_init_script("""window.said = [];
+      speechSynthesis.speak = (u) => { said.push([u.text, u.lang]); setTimeout(() => u.onend(), 10); };""")
+    sounds = []
+    page.on("request", lambda r: sounds.append(r.url) if "/media/" in r.url and r.url.endswith("x.mp3") else None)
+    _open(page, "Speech")
+    page.wait_for_function("said.length === 1")
+    assert page.evaluate("said") == [["hello", "en-US"]]
+    page.wait_for_timeout(300)
+    assert sounds  # the file plays once the speech ends
+    sounds.clear()
+    _qa(page).locator(".anki-play").nth(0).click()
+    page.wait_for_function("said.length === 2")
+    _qa(page).locator(".anki-play").nth(1).click()
+    page.wait_for_timeout(300)
+    assert page.evaluate("said.length") == 2 and sounds
+
+
+PIXELS = """() => { const c = document.querySelector("canvas"), x = c.getContext("2d");
+  return [[.2, .2], [.7, .7], [.45, .45]].map(([a, b]) => [...x.getImageData(a * c.width, b * c.height, 1, 1).data].join()); }"""
+
+
+def test_image_occlusion_masks(page):
+    _open(page, "Occlusion")
+    frame = page.frames[1]
+    box = _qa(page).locator("#image-occlusion-container")
+    pw.expect(box).to_be_visible()  # hidden until the masks are drawn
+    active, inactive, clear = "255,142,142,255", "255,235,162,255", "0,0,0,0"
+    assert frame.evaluate(PIXELS) == [active, inactive, clear]
+    page.keyboard.press("Space")
+    page.wait_for_selector("#bar .r3")
+    pw.expect(_qa(page).locator("#toggle")).to_be_visible()
+    pw.expect(box).to_be_visible()
+    assert frame.evaluate(PIXELS) == [clear, inactive, clear]
+    _qa(page).locator("#toggle").click()
+    assert frame.evaluate(PIXELS) == [clear, clear, clear]
+
+
+def test_browse_preview_and_suspend(page):
+    page.goto("/browse?q=undo13")
+    page.click(".cards button")
+    _shows(page, "undo13")
+    page.keyboard.press("Space")
+    _shows(page, "back")
+    page.click("#suspend")
+    pw.expect(page.locator(".cards .status")).to_have_text("Suspended")
+    page.keyboard.press("Escape")
+    pw.expect(page.locator("#preview")).to_be_hidden()
+
+
+def test_stats_filters_and_phone_layout(page):
+    page.set_viewport_size({"width": 390, "height": 700})
+    for path in ("/", "/stats", "/browse", "/settings"):
+        page.goto(path)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), path
+    page.goto("/stats")
+    page.click("text=Year")
+    page.wait_for_url("**range=year")
+    page.hover(".bars i:nth-child(1)")
+    pw.expect(page.locator("#tip")).to_be_visible()

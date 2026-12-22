@@ -27,6 +27,11 @@ dev:
 test:
     uv run pytest
 
+# Run the browser tests. Set ANKI_DASHBOARD_CHROMIUM to use your own Chromium (needed on NixOS).
+test-browser:
+    [ -n "${ANKI_DASHBOARD_CHROMIUM:-}" ] || uv run --group demo playwright install chromium
+    ANKI_DASHBOARD_BROWSER_TESTS=1 uv run --group demo pytest tests/test_browser.py
+
 # Re-record docs/demo.gif from seeded demo decks (needs ffmpeg).
 demo:
     uv run --group demo playwright install chromium
