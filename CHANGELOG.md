@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-21
+
 ### Added
 
 - Undo (Ctrl+Z or the button) takes back the last answer and shows that card
@@ -48,5 +50,6 @@ First release: Anki in the browser on top of an Anki sync server.
 - Showing the answer no longer lags on decks with large fonts: the card frame
   loads once, so deck fonts download once instead of on every card.
 
-[Unreleased]: https://github.com/davegallant/anki-dashboard/compare/v0.0.1...HEAD
+[Unreleased]: https://github.com/davegallant/anki-dashboard/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/davegallant/anki-dashboard/compare/v0.0.1...v0.1.0
 [0.0.1]: https://github.com/davegallant/anki-dashboard/releases/tag/v0.0.1
