@@ -7,6 +7,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Reminders through [Apprise](https://github.com/caronc/apprise): set
+  `ANKI_DASHBOARD_NOTIFY_URLS` to send them to ntfy, Gotify, Discord,
+  Telegram, email and many more.
+
+### Removed
+
+- `ANKI_DASHBOARD_GOTIFY_URL` and `ANKI_DASHBOARD_GOTIFY_TOKEN`. To keep Gotify
+  reminders, set `ANKI_DASHBOARD_NOTIFY_URLS` to
+  `gotifys://<server>/<token>` (`gotify://` for plain HTTP). The link to the app
+  is now in the message instead of opening on tap.
+
 ### Fixed
 
 - Image occlusion cards show their masks, with Toggle Masks on the back.

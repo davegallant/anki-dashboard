@@ -1,4 +1,4 @@
-"""Daily Gotify reminders: reviews waiting for chosen accounts.
+"""Daily reminders, through Apprise: reviews waiting for chosen accounts.
 
 At each time in ANKI_DASHBOARD_REMIND_AT (in ANKI_DASHBOARD_TZ), every account in ANKI_DASHBOARD_REMIND_USERS
 that has signed in here is synced, and one message per account lists each
@@ -9,9 +9,7 @@ sent when nothing is due.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
-import urllib.request
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta, timezone
 
@@ -61,15 +59,20 @@ def message(user: str, decks: list[Deck], now: datetime) -> tuple[str, str] | No
     return title, "\n".join([_greeting(user, now), *lines])
 
 
+def _apprise(settings: Settings):
+    """The services in ANKI_DASHBOARD_NOTIFY_URLS, and whether every address was understood."""
+    import apprise  # slow to load, so only when used
+    services = apprise.Apprise()
+    return services, services.add(settings.notify_urls)
+
+
 def send(settings: Settings, title: str, body: str) -> None:
-    payload = {"title": title, "message": body, "priority": 5}
     if settings.public_url:
-        payload["extras"] = {"client::notification": {"click": {"url": settings.public_url}}}
-    req = urllib.request.Request(
-        settings.gotify_url.rstrip("/") + "/message", data=json.dumps(payload).encode(),
-        headers={"Content-Type": "application/json", "X-Gotify-Key": settings.gotify_token}, method="POST")
-    with urllib.request.urlopen(req, timeout=15) as r:
-        r.read()
+        body += f"\n\n{settings.public_url}"
+    services, _ = _apprise(settings)
+    if not services.notify(title=title, body=body, body_format="text"):
+        # Apprise's own log lines say which one; the addresses hold passwords, so they stay out of ours.
+        raise RuntimeError("not every service in ANKI_DASHBOARD_NOTIFY_URLS took the message")
 
 
 def remind(store: ProfileStore, settings: Settings) -> None:
@@ -95,6 +98,9 @@ def next_run(now: datetime, times: tuple[time, ...]) -> datetime:
 async def loop(store: ProfileStore, settings: Settings) -> None:
     log.info("reminders for %s at %s %s", ", ".join(settings.remind_users),
              ", ".join(t.strftime("%H:%M") for t in settings.remind_at), settings.tz)
+    services, understood = await run_in_threadpool(_apprise, settings)
+    if not understood:
+        log.error("ANKI_DASHBOARD_NOTIFY_URLS has an address Apprise doesn't understand; %d will be used", len(services))
     at = datetime.now(settings.tz)
     while True:
         # From the last target, not the clock, so an early wake-up can't send twice.

@@ -26,8 +26,9 @@ through the sync server, so desktop Anki and AnkiDroid see the same progress.
   (Anki's "This deck" limit); hide a deck in this app; delete a deck. Added
   decks import in the background and sync, media included. Links to private
   or internal addresses are refused.
-- **Reminders (optional):** a daily [Gotify](https://gotify.net) message
-  listing each deck with cards due.
+- **Reminders (optional):** a daily message listing each deck with
+  cards due, through [Apprise](https://github.com/caronc/apprise): ntfy, Gotify,
+  Discord, Telegram, email and many more.
 - Light, dark and auto themes, and it installs to a phone's home screen as an
   app (online only).
 
@@ -39,8 +40,8 @@ It adds a browser to the sync server you already run, and stays small.
   Everyone on the server gets their own decks, with no users to set up here.
 - **Your sync server stays in charge.** This is one more Anki client, next to
   desktop Anki and AnkiDroid. It doesn't replace or bundle the server.
-- **Daily reminders.** One Gotify message at the times you choose, listing the
-  decks with cards due.
+- **Daily reminders.** One message at the times you choose, listing the decks with
+  cards due, through any service Apprise supports.
 - **Shared decks by link.** Paste a direct `.apkg` link and it imports in the
   background, then syncs to your other devices.
 - **Little to run.** One container, a handful of Python dependencies, and no
@@ -50,7 +51,7 @@ Other self-hosted projects cover more of Anki, and may suit you better:
 
 | | Syncs with | Accounts | Reminders | Card search | Stats |
 |---|---|---|---|---|---|
-| **Anki Dashboard** | your sync server | your sync server's | daily, via Gotify | yes | yes |
+| **Anki Dashboard** | your sync server | your sync server's | daily, via Apprise | yes | yes |
 | [AnkiBase](https://github.com/Macro002/AnkiBase) | AnkiWeb, your sync server or its own | its own, multi-user | not documented | yes | yes |
 | [Cardly](https://github.com/cardly-anki/cardly) | is a sync server itself | its own, multi-user | not documented | yes | yes |
 | [Better Anki Web](https://github.com/0liverKot/Better-Anki-Web) | AnkiWeb or your sync server | one password | not documented | yes | no |
@@ -85,19 +86,18 @@ run a single replica. Each account's collection and media live under
 | `ANKI_DASHBOARD_IMPORT_MAX_MB` | `500` | largest deck file Settings accepts |
 | `ANKI_DASHBOARD_MEDIA_DIR` | unset | Anki media folder used when an account has no synced media (local development) |
 
-Reminders are off unless the first three are set. At each reminder time the
+Reminders are off unless the first two are set. At each reminder time the
 app syncs each listed account and sends one message listing every top-level
 deck with cards due, as Anki's deck list counts them. Nothing is sent when
 nothing is due.
 
 | Env | Default | Meaning |
 |---|---|---|
-| `ANKI_DASHBOARD_GOTIFY_URL` | unset | Gotify server, e.g. `https://gotify.example.com` |
-| `ANKI_DASHBOARD_GOTIFY_TOKEN` | unset | Gotify application token |
+| `ANKI_DASHBOARD_NOTIFY_URLS` | unset | [Apprise addresses](https://github.com/caronc/apprise/wiki), separated by commas or spaces, e.g. `ntfy://my-topic` or `gotifys://gotify.example.com/<token>`. They can hold passwords, so treat this as a secret |
 | `ANKI_DASHBOARD_REMIND_USERS` | unset | comma-separated accounts (each must have signed in once) |
 | `ANKI_DASHBOARD_REMIND_AT` | `18:00` | comma-separated times, e.g. `08:00,18:00` |
 | `ANKI_DASHBOARD_TZ` | `UTC` | your time zone, e.g. `America/Toronto`: when Anki's day rolls over (4 AM) and the reminder times |
-| `ANKI_DASHBOARD_PUBLIC_URL` | unset | opened when the notification is tapped |
+| `ANKI_DASHBOARD_PUBLIC_URL` | unset | link to this app, added to each reminder |
 
 ## Development
 
