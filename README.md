@@ -23,6 +23,36 @@ through the sync server, so desktop Anki and AnkiDroid see the same progress.
   listing each deck with cards due.
 - Light, dark and auto themes.
 
+## Why this one
+
+It adds a browser to the sync server you already run, and stays small.
+
+- **No new accounts.** Sign in with your sync server username and password.
+  Everyone on the server gets their own decks, with no users to set up here.
+- **Your sync server stays in charge.** This is one more Anki client, next to
+  desktop Anki and AnkiDroid. It doesn't replace or bundle the server.
+- **Daily reminders.** One Gotify message at the times you choose, listing the
+  decks with cards due.
+- **Shared decks by link.** Paste a direct `.apkg` link and it imports in the
+  background, then syncs to your other devices.
+- **Little to run.** One container, a handful of Python dependencies, and no
+  database server or frontend build.
+
+Other self-hosted projects cover more of Anki, and may suit you better:
+
+| | Syncs with | Accounts | Reminders | Card search | Stats |
+|---|---|---|---|---|---|
+| **Anki Dashboard** | your sync server | your sync server's | daily, via Gotify | no | no |
+| [AnkiBase](https://github.com/Macro002/AnkiBase) | AnkiWeb, your sync server or its own | its own, multi-user | not documented | yes | yes |
+| [Cardly](https://github.com/cardly-anki/cardly) | is a sync server itself | its own, multi-user | not documented | yes | yes |
+| [Better Anki Web](https://github.com/0liverKot/Better-Anki-Web) | AnkiWeb or your sync server | one password | not documented | yes | no |
+| [ankiweb](https://github.com/aitsc/ankiweb) | nothing, by design | one optional password | webhook when a deck's counts change | yes | yes |
+
+Pick AnkiBase for offline apps, AI stories and Quizlet sets, Cardly for a
+template editor and FSRS optimizer, Better Anki Web for adding and editing
+cards, or ankiweb for the AnkiConnect API. Compared in December 2026 from each
+project's own documentation; corrections are welcome.
+
 ## Run it
 
 ```bash
