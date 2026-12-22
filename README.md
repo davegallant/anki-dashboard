@@ -23,7 +23,8 @@ through the sync server, so desktop Anki and AnkiDroid see the same progress.
   or internal addresses are refused.
 - **Reminders (optional):** a daily [Gotify](https://gotify.net) message
   listing each deck with cards due.
-- Light, dark and auto themes.
+- Light, dark and auto themes, and it installs to a phone's home screen as an
+  app (online only).
 
 ## Why this one
 

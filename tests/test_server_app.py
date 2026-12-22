@@ -446,3 +446,12 @@ def test_mathjax_loads_in_the_card_frame(settings):
     for path in ("/static/mathjax/tex-chtml-full.js", fonts):
         r = c.get(path)
         assert r.status_code == 200 and r.headers["access-control-allow-origin"] == "*"
+
+
+def test_installs_as_an_app(settings):
+    c = TestClient(create_app(settings))
+    assert 'rel="manifest" href="/static/manifest.webmanifest"' in c.get("/login").text
+    r = c.get("/static/manifest.webmanifest")
+    assert r.headers["content-type"].startswith("application/manifest+json")
+    for icon in r.json()["icons"]:
+        assert c.get(icon["src"]).headers["content-type"] == "image/png"

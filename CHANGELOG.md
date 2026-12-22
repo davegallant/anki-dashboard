@@ -14,6 +14,8 @@ All notable changes to this project are documented here. The format follows
 - R replays the sound on the side of the card that is showing.
 - Bury, suspend or flag a card while reviewing, from the ⋯ menu; undo works for
   these too.
+- Install to a phone's home screen or a desktop as an app. It still needs a
+  connection.
 - Formulas (MathJax) render on cards, chemistry included. MathJax ships with
   the app, so nothing loads from other servers.
 - Sign-in limit: 5 wrong passwords for a username within 5 minutes block

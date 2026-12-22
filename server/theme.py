@@ -1,4 +1,4 @@
-"""Light/dark theme shared by every page.
+"""Light/dark theme and home-screen app tags shared by every page.
 
 The choice (light, dark or auto) lives in localStorage; auto follows the OS.
 It toggles the `dark` class on <html>, which page styles key off."""
@@ -6,7 +6,8 @@ It toggles the `dark` class on <html>, which page styles key off."""
 from __future__ import annotations
 
 # In <head>, so the right colours apply before first paint.
-HEAD = """<style>
+HEAD = """<link rel="manifest" href="/static/manifest.webmanifest"><link rel="apple-touch-icon" href="/static/icons/180.png">
+<meta name="theme-color" content="#f4f4f6"><style>
 :root { --sh-bg: #f4f4f6; --sh-card: #fff; --sh-ink: #2b2b2b; --sh-mute: #707684; --sh-line: #e3e4ea;
   --sh-tab: #eee; --sh-tabink: #555; --sh-accent: #aa00ff; --sh-ok: #2fb67c; --sh-bad: #ef4f5f; }
 :root.dark { color-scheme: dark; --sh-bg: #17181c; --sh-card: #22242b; --sh-ink: #eef0f4; --sh-mute: #a0a5b1;
@@ -47,6 +48,7 @@ button:not(:disabled):active { transform: translateY(1px); filter: brightness(.9
   function apply() {
     var t = get();
     root.classList.toggle("dark", t === "dark" || (t === "auto" && os.matches));
+    document.querySelector("meta[name=theme-color]").content = root.classList.contains("dark") ? "#17181c" : "#f4f4f6";
     document.querySelectorAll(".theme button").forEach(function (b) { b.setAttribute("aria-pressed", b.value === t); });
   }
   window.setTheme = function (t) { try { localStorage.setItem("theme", t); } catch (e) {} apply(); };

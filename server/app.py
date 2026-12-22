@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import html
 import logging
+import mimetypes
 import re
 import time
 from contextlib import asynccontextmanager
@@ -35,6 +36,7 @@ from .sync import SyncConflict, login, sync
 
 log = logging.getLogger("anki_dashboard")
 HERE = Path(__file__).parent
+mimetypes.add_type("application/manifest+json", ".webmanifest")
 LOGIN_HTML = (HERE / "templates" / "login.html").read_text(encoding="utf-8")
 REVIEW_HTML = (HERE / "static" / "review.html").read_text(encoding="utf-8")
 LOGIN_ERROR = '<p class="err">Wrong username or password</p>'
