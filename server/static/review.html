@@ -11,8 +11,18 @@
 <header>
   <a href="/" class="tab">← Decks</a>
   <h1>{title}</h1>
-  <button id="undo" class="btn tool" title="Undo (Ctrl+Z)" disabled>↩ Undo</button>
+  <span id="flag" class="flag" hidden>⚑</span>
+  <button id="undo" class="btn tool" title="Undo (Ctrl+Z)" disabled>↩<span class="wide"> Undo</span></button>
   <span class="counts"><b id="new" class="new">0</b> <b id="learn" class="learn">0</b> <b id="due" class="due">0</b></span>
+  <details id="menu">
+    <summary class="btn tool" title="Card actions" aria-label="Card actions">⋯</summary>
+    <div class="items">
+      <button data-action="replay">Replay audio <kbd>R</kbd></button>
+      <button data-action="bury">Bury until tomorrow <kbd>-</kbd></button>
+      <button data-action="suspend">Suspend <kbd>@</kbd></button>
+      <div id="flags" role="group" aria-label="Flag"></div>
+    </div>
+  </details>
 </header>
 <iframe id="card" sandbox="allow-scripts" allow="focus-without-user-activation" title="card"></iframe>
 <div id="done" hidden><p>All done for now 🎉</p><button id="more" class="btn primary" hidden>Add 10 more new cards today</button></div>

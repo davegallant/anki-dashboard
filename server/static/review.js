@@ -67,7 +67,7 @@
       const t = e.target;
       if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable) && e.key !== "Enter") return;
       const ctrl = e.ctrlKey || e.metaKey;
-      if (ctrl ? e.key === "z" : e.key === "r" || (front ? (e.key === " " || e.key === "Enter") : /^[1-4]$/.test(e.key))) {
+      if (ctrl ? e.key === "z" : /^[r@-]$/.test(e.key) || (front ? (e.key === " " || e.key === "Enter") : /^[1-4]$/.test(e.key))) {
         e.preventDefault(); send({ kind: "key", key: e.key, ctrl });
       }
     });
@@ -187,6 +187,8 @@
     cur = r.card;
     media = r.media || media;
     revealed = false;
+    showFlag();
+    el("menu").classList.toggle("none", !cur);
     if (!cur) {
       frame.hidden = true; doneBox.hidden = false; bar.replaceChildren();
       el("more").hidden = !r.more;
@@ -247,10 +249,59 @@
     if (cur) play(revealed && cur.audio.a.length ? cur.audio.a : cur.audio.q);
   }
 
+  // Bury and suspend move on to the next card; undo brings it back.
+  function setAside(action) {
+    if (!cur) return;
+    const cid = cur.cid;
+    return step(async () => { cur = null; await api("/api/cards/action", { cid, action }); });
+  }
+
+  // Anki's flags, in its order and colours. Picking the current one takes it off.
+  const FLAGS = [["Red", "#e25252"], ["Orange", "#e8963a"], ["Green", "#3fae5a"], ["Blue", "#3f82e0"],
+    ["Pink", "#e070c0"], ["Turquoise", "#2fb5b0"], ["Purple", "#9060d8"]];
+  const flagButtons = FLAGS.map(([name, color], i) => {
+    const b = document.createElement("button");
+    b.style.background = color; b.title = b.ariaLabel = `${name} flag`;
+    b.addEventListener("click", () => setFlag(i + 1));
+    return b;
+  });
+  el("flags").append(...flagButtons);
+  function showFlag() {
+    const flag = cur ? cur.flag : 0, mark = el("flag");
+    flagButtons.forEach((b, i) => b.setAttribute("aria-pressed", String(i + 1 === flag)));
+    mark.hidden = !flag;
+    if (flag) { mark.style.color = FLAGS[flag - 1][1]; mark.title = `${FLAGS[flag - 1][0]} flag`; }
+  }
+  async function setFlag(n) {
+    closeMenu();
+    if (!cur || busy) return;
+    busy = true;
+    const card = cur, flag = card.flag === n ? 0 : n;
+    try {
+      await api("/api/cards/action", { cid: card.cid, action: "flag", flag });
+      card.flag = flag;
+      showFlag();
+      el("undo").disabled = false;
+    } finally { busy = false; }
+  }
+
+  function closeMenu() { el("menu").open = false; }
+  el("menu").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-action]");
+    if (!b) return;
+    closeMenu();
+    if (b.dataset.action === "replay") replay(); else setAside(b.dataset.action);
+  });
+  addEventListener("click", (e) => { if (!el("menu").contains(e.target)) closeMenu(); });
+  addEventListener("blur", closeMenu);  // a click in the card
+
   function onKey(e) {
     if (e.altKey) return;
     if (e.ctrlKey || e.metaKey) { if (e.key === "z") { e.preventDefault(); undo(); } }
+    else if (e.key === "Escape") closeMenu();
     else if (e.key === "r") { e.preventDefault(); replay(); }
+    else if (e.key === "-") { e.preventDefault(); setAside("bury"); }
+    else if (e.key === "@") { e.preventDefault(); setAside("suspend"); }
     else if ((e.key === " " || e.key === "Enter") && !revealed) { e.preventDefault(); reveal(); }
     else if (revealed && /^[1-4]$/.test(e.key)) { e.preventDefault(); answer(Number(e.key)); }
   }

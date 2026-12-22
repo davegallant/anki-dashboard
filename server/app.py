@@ -26,7 +26,8 @@ from .profiles import ProfileStore
 from .remind import loop as remind_loop
 from .settings import Settings
 from .theme import HEAD as THEME_HEAD, TOGGLE
-from .decks import answer, compare_typed, deck_list_html, next_card, other_decks, undo
+from .decks import (answer, bury, compare_typed, deck_list_html, next_card, other_decks, set_flag,
+                    suspend, undo)
 from .importdeck import (Busy, DeckImportError, Jobs, add_deck, check_url, clear_temp, receive,
                          temp_path, validate)
 from .manage import delete_deck, manage_page, more_today, set_hidden, set_limit
@@ -251,6 +252,21 @@ def create_app(settings: Settings) -> Starlette:
         answer(col, cid, rating, int(body.get("ms", 0)))
         return {"ok": True}
 
+    def api_card_action(col, body, request):
+        cid, action, flag = body.get("cid"), body.get("action"), body.get("flag")
+        if type(cid) is not int or action not in ("bury", "suspend", "flag"):
+            return JSONResponse({"error": "bad action"}, status_code=400)
+        if action == "flag" and (type(flag) is not int or not 0 <= flag <= 7):
+            return JSONResponse({"error": "bad flag"}, status_code=400)
+        card_or_404(col, cid)
+        if action == "bury":
+            bury(col, cid)
+        elif action == "suspend":
+            suspend(col, cid)
+        else:
+            set_flag(col, cid, flag)
+        return {"ok": True}
+
     def api_deck_undo(col, body, request):
         return {"undone": undo(col)}
 
@@ -388,6 +404,7 @@ def create_app(settings: Settings) -> Starlette:
             Route("/study/deck/{did:int}", study_deck),
             Route("/api/decks/{did:int}/next", api(api_deck_next)),
             Route("/api/decks/answer", api(api_deck_answer), methods=["POST"]),
+            Route("/api/cards/action", api(api_card_action), methods=["POST"]),
             Route("/api/decks/undo", api(api_deck_undo), methods=["POST"]),
             Route("/api/decks/typed", api(api_deck_typed), methods=["POST"]),
             Route("/api/decks/more", api(api_deck_more), methods=["POST"]),

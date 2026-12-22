@@ -25,14 +25,36 @@ def choices(col: Collection, cid: int) -> list[dict]:
     return [{"rating": i + 1, "name": names[i], "interval": labels[i]} for i in range(4)]
 
 
+def _build_queue(col: Collection) -> None:
+    """A sync drops Anki's study queue; without one, undoing the next step
+    wouldn't bring its card back up."""
+    col.sched.get_queued_cards(fetch_limit=1)
+
+
 def answer(col: Collection, cid: int, rating: int, ms: int) -> None:
     """Answer through Anki's scheduler; `ms` is capped at 60 s like Anki."""
-    # A sync drops Anki's study queue; without one, undoing this answer wouldn't bring the card back up.
-    col.sched.get_queued_cards(fetch_limit=1)
+    _build_queue(col)
     card = col.get_card(cid)
     card.timer_started = time.time() - max(0, min(ms, 60000)) / 1000
     states = col._backend.get_scheduling_states(cid)
     col.sched.answer_card(col.sched.build_answer(card=card, states=states, rating=RATINGS[rating]))
+
+
+def bury(col: Collection, cid: int) -> None:
+    """Put the card off until tomorrow."""
+    _build_queue(col)
+    col.sched.bury_cards([cid])
+
+
+def suspend(col: Collection, cid: int) -> None:
+    """Stop the card coming up until it's unsuspended."""
+    _build_queue(col)
+    col.sched.suspend_cards([cid])
+
+
+def set_flag(col: Collection, cid: int, flag: int) -> None:
+    """Anki's coloured flags: 1 red to 7 purple, 0 none."""
+    col.set_user_flag_for_cards(flag, [cid])
 
 
 def can_undo(col: Collection) -> bool:
@@ -157,7 +179,7 @@ def next_card(col: Collection, did: int) -> dict:
     question = card.question()
     field = _type_field(col, card, question)
     return {"counts": counts, "undo": undoable, "card": {
-        "cid": card.id, "ord": card.ord,
+        "cid": card.id, "ord": card.ord, "flag": card.user_flag(),
         "question": _render(_type_question(field, question), sounds),
         "answer": _render(_type_answer(field, card.answer()), sounds),
         "typing": bool(field and not field["missing"] and not field.get("empty")),

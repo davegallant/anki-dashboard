@@ -4,6 +4,21 @@ body { display: flex; flex-direction: column; background: var(--bg); color: var(
 header { display: flex; align-items: center; gap: 12px; padding: 10px; font-size: 16px; line-height: 1.3; }
 header h1 { flex: 1; font-size: 18px; margin: 0; text-align: center; }
 header .tool { font-size: 14px; padding: 7px 12px; white-space: nowrap; }
+.flag { font-size: 18px; } .flag[hidden] { display: none; }
+#menu { position: relative; }
+#menu summary { list-style: none; cursor: pointer; }
+#menu summary::-webkit-details-marker { display: none; }
+#menu .items { position: absolute; right: 0; top: calc(100% + 6px); z-index: 2; width: 240px; padding: 6px; border-radius: 14px;
+  background: var(--sh-card); border: 1px solid var(--line); box-shadow: 0 6px 24px rgba(0,0,0,.2); }
+#menu .items > button { font: inherit; display: flex; justify-content: space-between; width: 100%; padding: 10px 12px; border: 0;
+  border-radius: 10px; background: none; color: var(--ink); text-align: left; }
+#menu .items > button:hover { background: var(--sh-tab); }
+#menu.none .items > button, #menu.none #flags { opacity: .4; pointer-events: none; }
+kbd { font: 13px ui-monospace, monospace; color: var(--soft); }
+#flags { display: flex; justify-content: space-between; padding: 8px 6px 4px; border-top: 1px solid var(--line); margin-top: 4px; }
+#flags button { width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; }
+#flags button[aria-pressed="true"] { outline: 3px solid var(--ink); outline-offset: 1px; }
+@media (max-width: 600px) { header { gap: 8px; } header .wide { display: none; } }
 .counts b { font-variant-numeric: tabular-nums; margin-left: 6px; }
 .new { color: #1f6fd1; } .learn { color: #d14b1f; } .due { color: #2fb67c; }
 #card { flex: 1; width: 100%; border: 0; background: #fff; }

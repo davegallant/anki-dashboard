@@ -12,6 +12,8 @@ All notable changes to this project are documented here. The format follows
 - Undo (Ctrl+Z or the button) takes back the last answer and shows that card
   again.
 - R replays the sound on the side of the card that is showing.
+- Bury, suspend or flag a card while reviewing, from the ⋯ menu; undo works for
+  these too.
 - Formulas (MathJax) render on cards, chemistry included. MathJax ships with
   the app, so nothing loads from other servers.
 - Sign-in limit: 5 wrong passwords for a username within 5 minutes block

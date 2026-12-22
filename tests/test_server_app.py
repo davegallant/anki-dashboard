@@ -158,6 +158,14 @@ def test_other_decks_tab_and_review(settings, sync_server, tmp_path):
     assert c.post("/api/decks/undo", json={}).json() == {"undone": True}
     assert c.get(f"/api/decks/{did}/next").json()["card"]["cid"] == nxt["card"]["cid"]
     assert c.post("/api/decks/undo", json={}).json() == {"undone": False}
+    cid = nxt["card"]["cid"]
+    for bad in ({"cid": "1", "action": "bury"}, {"cid": cid, "action": "delete"}, {"cid": cid, "action": "flag", "flag": 8}):
+        assert c.post("/api/cards/action", json=bad).status_code == 400
+    assert c.post("/api/cards/action", json={"cid": 1, "action": "bury"}).status_code == 404
+    assert c.post("/api/cards/action", json={"cid": cid, "action": "flag", "flag": 1}).json() == {"ok": True}
+    assert c.get(f"/api/decks/{did}/next").json()["card"]["flag"] == 1
+    assert c.post("/api/cards/action", json={"cid": cid, "action": "suspend"}).json() == {"ok": True}
+    assert c.get(f"/api/decks/{did}/next").json()["card"] is None
     assert c.post("/api/decks/answer", json={"cid": 1, "rating": 9, "ms": 0}).status_code == 400
 
 

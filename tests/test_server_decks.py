@@ -1,7 +1,9 @@
 # tests/test_server_decks.py
+import pytest
 from anki.collection import Collection
 
-from server.decks import TYPEANS_SLOT, answer, compare_typed, deck_list_html, next_card, other_decks, undo
+from server.decks import (TYPEANS_SLOT, answer, bury, compare_typed, deck_list_html, next_card, other_decks,
+                          set_flag, suspend, undo)
 
 
 def _col(tmp_path):
@@ -68,6 +70,30 @@ def test_undo_works_when_the_study_queue_was_dropped(tmp_path):
     assert undo(col) is True
     r = next_card(col, verbs)
     assert r["card"]["cid"] == cid and r["counts"]["new"] == 2
+    col.close()
+
+
+@pytest.mark.parametrize("set_aside, queue", [(bury, -3), (suspend, -1)])
+def test_bury_and_suspend_can_be_undone(tmp_path, set_aside, queue):
+    col, verbs = _col(tmp_path)
+    cid = next_card(col, verbs)["card"]["cid"]
+    col.close()
+    col.reopen()  # no study queue, as after a sync
+    set_aside(col, cid)
+    assert col.get_card(cid).queue == queue
+    assert next_card(col, verbs)["card"]["cid"] != cid
+    assert undo(col) is True
+    assert next_card(col, verbs)["card"]["cid"] == cid
+    col.close()
+
+
+def test_flag(tmp_path):
+    col, verbs = _col(tmp_path)
+    cid = next_card(col, verbs)["card"]["cid"]
+    set_flag(col, cid, 4)
+    r = next_card(col, verbs)
+    assert r["card"]["cid"] == cid and r["card"]["flag"] == 4 and r["undo"] is True
+    assert undo(col) is True and next_card(col, verbs)["card"]["flag"] == 0
     col.close()
 
 
