@@ -5,7 +5,7 @@ Sign in with a sync server account to see your decks like Anki's main screen,
 review them with Anki's own scheduler, and manage them. Everything goes
 through the sync server, so desktop Anki and AnkiDroid see the same progress.
 
-![Signing in, reviewing a deck, Settings and the dark theme](docs/demo.gif)
+![Signing in, reviewing a Japanese deck, Browse, Stats, Settings and the dark theme](docs/demo.gif)
 
 - **Decks:** every deck with cards, with Anki's New / Learn / Due counts.
 - **Review:** Show answer (Space), then Again / Hard / Good / Easy (1–4).
