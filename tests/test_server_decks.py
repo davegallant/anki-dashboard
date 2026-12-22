@@ -1,4 +1,7 @@
 # tests/test_server_decks.py
+import html
+import json
+
 import pytest
 from anki.collection import Collection
 
@@ -118,6 +121,23 @@ def test_undo_stays_within_the_deck_being_reviewed(tmp_path):
     assert next_card(col, col.decks.id("Spanish"))["undo"] is False
     assert undo(col) is False
     assert col.db.scalar("select count() from revlog") == 1
+    col.close()
+
+
+def test_text_to_speech_and_sounds_keep_their_order(tmp_path):
+    col = Collection(str(tmp_path / "s.anki2"))
+    model = col.models.by_name("Basic")
+    model["tmpls"][0]["qfmt"] = "{{tts en_US voices=Any speed=0.8:Front}} {{Front}}"
+    col.models.update_dict(model)
+    note = col.new_note(model)
+    note["Front"] = 'a <b>"dog"</b> [sound:x.mp3]'
+    did = col.decks.id("Speech")
+    col.add_note(note, did)
+    card = next_card(col, did)["card"]
+    said = {"text": 'a "dog"', "lang": "en_US", "speed": 0.8}
+    assert card["audio"]["q"] == [said, "x.mp3"]
+    say, src = card["question"].index("data-say="), card["question"].index('data-src="x.mp3"')
+    assert say < src and html.escape(json.dumps(said), quote=True) in card["question"]
     col.close()
 
 

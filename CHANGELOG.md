@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Image occlusion cards show their masks, with Toggle Masks on the back.
+- Text-to-speech on cards (`{{tts}}`) is read out by the browser. On cards that
+  mix it with sound files, each 🔊 button plays the right one.
+
 ## [0.1.1] - 2026-12-21
 
 ### Added

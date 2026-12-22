@@ -12,7 +12,8 @@ through the sync server, so desktop Anki and AnkiDroid see the same progress.
   Undo (Ctrl+Z) takes back the last answer and R replays the audio.
   The ⋯ menu buries (-), suspends (@) or flags the card; those can be undone too.
   Cards use the deck's own templates, styling, media and scripts, and
-  type-in-the-answer fields and MathJax formulas work like in Anki. Deck scripts run in an isolated
+  type-in-the-answer fields, MathJax formulas, image occlusion and
+  text-to-speech work like in Anki. Deck scripts run in an isolated
   frame that can't reach your account or send data anywhere; scripts that call
   desktop- or AnkiDroid-only APIs won't work. When today's new cards are
   used up, "Add 10 more new cards today" raises Anki's "Today only" limit.
@@ -105,6 +106,7 @@ Needs [uv](https://docs.astral.sh/uv/) and [just](https://just.systems).
 ```bash
 just dev    # local sync server + app on http://localhost:8000; sign in as dev / pw
 just test   # uv run pytest
+just test-browser  # the pages in headless Chromium
 just demo   # re-record docs/demo.gif from seeded decks (needs ffmpeg)
 ```
 

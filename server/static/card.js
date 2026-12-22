@@ -8,10 +8,24 @@ window.cardFrame = (frame, onKey) => {
   let media = "/media/";
 
   const player = new Audio();
-  let playlist = [];
+  let playlist = [], speaking = null;
   player.addEventListener("ended", () => { if (playlist.length) start(playlist.shift()); });
-  function start(name) { player.src = "/media/" + encodeURIComponent(name); player.play().catch(() => {}); }
-  function play(names) { playlist = names.slice(); if (playlist.length) start(playlist.shift()); }
+  // A sound is a media file's name, or text for the browser to read out ({{tts}} tags).
+  function start(sound) {
+    if (typeof sound === "string") { player.src = "/media/" + encodeURIComponent(sound); player.play().catch(() => {}); return; }
+    if (!window.speechSynthesis) return;
+    const u = speaking = new SpeechSynthesisUtterance(sound.text);
+    u.lang = sound.lang.replace("_", "-");
+    u.rate = sound.speed || 1;
+    u.onend = u.onerror = () => { if (speaking === u) { speaking = null; if (playlist.length) start(playlist.shift()); } };
+    speechSynthesis.speak(u);
+  }
+  function play(sounds) {
+    player.pause();
+    if (speaking) { speaking = null; speechSynthesis.cancel(); }
+    playlist = sounds.slice();
+    if (playlist.length) start(playlist.shift());
+  }
 
   // Dark theme: like Anki's night mode, a "nightMode" class and dark defaults
   // that the deck's own styling can still override.
@@ -23,7 +37,10 @@ window.cardFrame = (frame, onKey) => {
   const BASE = "<style>body { margin: 48px 20px 20px; overflow-wrap: break-word; }" +
     " #typeans { width: 100%; box-sizing: border-box; line-height: 1.75; }" +
     " .typeGood { background: #afa; color: black; } .typeBad { background: #faa; color: black; }" +
-    " .typeMissed { background: #ccc; color: black; }</style>";
+    " .typeMissed { background: #ccc; color: black; }" +
+    " #image-occlusion-container { position: relative; margin: 0 auto; max-height: calc(95vh - 40px); }" +
+    " #image-occlusion-container img, #image-occlusion-canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }" +
+    " #image-occlusion-container img { max-width: unset; max-height: unset; }</style>";
   // Deck scripts can load media from this server and nothing else: no
   // requests elsewhere, so a shared deck can't send your cards anywhere.
   const O = location.origin;
@@ -49,7 +66,7 @@ window.cardFrame = (frame, onKey) => {
     const send = (m) => parent.postMessage(m, "*");
     document.addEventListener("click", (e) => {
       const a = e.target.closest && e.target.closest(".anki-play");
-      if (a) { e.preventDefault(); send({ kind: "play", src: a.dataset.src }); }
+      if (a) { e.preventDefault(); send({ kind: "play", src: a.dataset.src, say: a.dataset.say }); }
     });
     document.addEventListener("keydown", (e) => {
       const t = e.target;
@@ -117,7 +134,8 @@ window.cardFrame = (frame, onKey) => {
     frame.srcdoc = '<!doctype html><html><head><meta charset="utf-8">' +
       `<meta http-equiv="Content-Security-Policy" content="${CSP}">` +
       `<meta name="viewport" content="width=device-width, initial-scale=1"><base href="${media}">` +
-      BASE + NIGHT.replace("<style>", '<style id="night">') + script(ANKI_GLOBALS) + "</head>" +
+      BASE + NIGHT.replace("<style>", '<style id="night">') + script(ANKI_GLOBALS) +
+      `<script src="${O}/static/occlusion.js"><\/script></head>` +
       '<body class="card"><div id="qa"></div>' + script(CARD_JS) + "</body></html>";
     return shellReady;
   }
@@ -138,6 +156,10 @@ window.cardFrame = (frame, onKey) => {
     const m = e.data;
     if (m.kind === "ready") onReady();
     else if (m.kind === "play" && typeof m.src === "string") play([m.src]);
+    else if (m.kind === "play" && typeof m.say === "string") {
+      const { text, lang, speed } = JSON.parse(m.say);
+      play([{ text: String(text), lang: String(lang), speed: Number(speed) }]);
+    }
     else if (m.kind === "key") onKey(String(m.key), m.ctrl === true);
     else if (m.kind === "typed" && typedWaits.has(m.id)) typedWaits.get(m.id)(String(m.value ?? ""));
   });

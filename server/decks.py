@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import html
+import json
 import re
 import time
 
 from anki.collection import Collection
 from anki.scheduler.v3 import CardAnswer
 from anki.scheduler_pb2 import QueuedCards
+from anki.sound import SoundOrVideoTag
 from anki.utils import ids2str
 
 PLAY_RE = re.compile(r"\[anki:play:([qa]):(\d+)\]")
@@ -99,18 +101,25 @@ def other_decks(col: Collection, include_hidden: bool = False) -> list[dict]:
     return out
 
 
-def _sounds(tags) -> list[str]:
-    return [t.filename for t in tags if getattr(t, "filename", None)]
+SOUND_RE = re.compile(r"\[sound:.*?\]")
 
 
-def _render(text: str, sounds: dict[str, list[str]]) -> str:
+def _sounds(tags) -> list[str | dict]:
+    """What a side plays, in order: a media file's name, or text for the browser
+    to read out. One entry per tag, since the play markers count them all."""
+    return [t.filename if isinstance(t, SoundOrVideoTag) else
+            {"text": SOUND_RE.sub("", t.field_text).strip(), "lang": t.lang, "speed": round(t.speed, 2)} for t in tags]
+
+
+def _render(text: str, sounds: dict[str, list[str | dict]]) -> str:
     """Swap Anki's play markers for buttons the review page wires up."""
     def sub(m: re.Match) -> str:
         side, i = m.group(1), int(m.group(2))
         names = sounds[side]
         if i >= len(names):
             return ""
-        return f'<a class="anki-play" href="#" data-src="{html.escape(names[i], quote=True)}">🔊</a>'
+        kind, value = ("src", names[i]) if isinstance(names[i], str) else ("say", json.dumps(names[i]))
+        return f'<a class="anki-play" href="#" data-{kind}="{html.escape(value, quote=True)}">🔊</a>'
     return PLAY_RE.sub(sub, text)
 
 
