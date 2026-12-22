@@ -430,3 +430,11 @@ def test_settings_button(settings, sync_server):
     assert 'class="topbar"' in c.get("/").text
 
 
+
+
+def test_mathjax_loads_in_the_card_frame(settings):
+    c = TestClient(create_app(settings))
+    fonts = "/static/mathjax/output/chtml/fonts/woff-v2/MathJax_Main-Regular.woff"
+    for path in ("/static/mathjax/tex-chtml-full.js", fonts):
+        r = c.get(path)
+        assert r.status_code == 200 and r.headers["access-control-allow-origin"] == "*"

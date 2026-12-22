@@ -41,6 +41,15 @@
   const O = location.origin;
   const CSP = `default-src 'none'; script-src 'unsafe-inline' ${O}; style-src 'unsafe-inline' ${O}; ` +
     `img-src ${O} data: blob:; media-src ${O} data: blob:; font-src ${O} data:`;
+  // MathJax, set up like Anki's reviewer: only \\(…\\) and \\[…\\] are formulas.
+  // Bundled with the app, and loaded by the first card that has one.
+  const MATHJAX = JSON.stringify(O + "/static/mathjax/tex-chtml-full.js");
+  const MATHJAX_CONFIG = {
+    tex: { inlineMath: [["\\(", "\\)"]], displayMath: [["\\[", "\\]"]], processEscapes: false,
+      processEnvironments: false, processRefs: false, packages: { "[+]": ["noerrors", "mathtools", "mhchem"] } },
+    chtml: { fontURL: O + "/static/mathjax/output/chtml/fonts/woff-v2" },
+    options: { enableMenu: false }, startup: { typeset: false },
+  };
   // What deck scripts written for desktop Anki expect to find.
   const ANKI_GLOBALS = "var onUpdateHook = [], onShownHook = []; function pycmd() {}";
   // The card frame loads once and each side's HTML is swapped in, like Anki's
@@ -62,6 +71,22 @@
         e.preventDefault(); send({ kind: "key", key: e.key, ctrl });
       }
     });
+    let mathjax = null;
+    function loadMathJax() {
+      return mathjax = mathjax || new Promise((resolve, reject) => {
+        window.MathJax = ${JSON.stringify(MATHJAX_CONFIG)};
+        const s = document.createElement("script");
+        s.src = ${MATHJAX}; s.onload = resolve; s.onerror = () => { mathjax = null; reject(new Error("MathJax did not load")); };
+        document.head.append(s);
+      }).then(() => MathJax.startup.promise);
+    }
+    async function typeset(qa) {
+      if (!/\\\\[([]/.test(qa.textContent)) return;
+      qa.style.visibility = "hidden";  // no flash of the raw formula
+      try { await loadMathJax(); MathJax.typesetClear(); await MathJax.typesetPromise([qa]); }
+      catch (err) { console.error(err); }
+      finally { qa.style.visibility = ""; }
+    }
     async function show(m) {
       front = m.front;
       document.body.className = m.cls;
@@ -78,6 +103,7 @@
         old.replaceWith(s);
         if (loaded) await loaded;
       }
+      await typeset(qa);
       scrollTo(0, 0);
       const box = document.getElementById("typeans");
       if (box && box.tagName === "INPUT") box.focus();

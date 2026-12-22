@@ -63,6 +63,15 @@ FOOTER = ('<footer style="text-align:center;font:12px sans-serif;opacity:.5;padd
 BANNER = '<div class="banner">{}</div>'
 
 
+class PublicStatic(StaticFiles):
+    """The app's own files, readable from the card frame's isolated origin (MathJax's fonts are CORS requests)."""
+
+    def file_response(self, *args, **kwargs) -> Response:
+        response = super().file_response(*args, **kwargs)
+        response.headers["Access-Control-Allow-Origin"] = "*"
+        return response
+
+
 class CardNotFound(Exception):
     pass
 
@@ -385,7 +394,7 @@ def create_app(settings: Settings) -> Starlette:
             Route("/api/sync", api_sync, methods=["POST"]),
             Route("/media/{name}", media_file),
             Route("/media/t/{token}/{name}", signed_media_file),
-            Mount("/static", StaticFiles(directory=HERE / "static"), name="static"),
+            Mount("/static", PublicStatic(directory=HERE / "static"), name="static"),
         ],
         middleware=[Middleware(SessionMiddleware, secret_key=settings.secret_key, session_cookie="anki_dashboard",
                                max_age=180 * 86400, same_site="lax", https_only=settings.secure_cookies)],
