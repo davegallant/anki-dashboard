@@ -97,6 +97,21 @@ def test_flag(tmp_path):
     col.close()
 
 
+def test_next_card_says_which_count_it_belongs_to(tmp_path):
+    col, verbs = _col(tmp_path)
+    col.sched.suspend_cards(col.find_cards("q1"))
+    cid = next_card(col, verbs)["card"]["cid"]
+    assert next_card(col, verbs)["card"]["queue"] == "new"
+    answer(col, cid, 1, 1000)
+    assert next_card(col, verbs)["card"]["queue"] == "learn"
+    card = col.get_card(cid)
+    card.type = card.queue = 2
+    card.ivl, card.due = 3, col.sched.today
+    col.update_card(card)
+    assert next_card(col, verbs)["card"]["queue"] == "review"
+    col.close()
+
+
 def test_undo_stays_within_the_deck_being_reviewed(tmp_path):
     col, verbs = _col(tmp_path)
     answer(col, next_card(col, verbs)["card"]["cid"], 3, 3000)

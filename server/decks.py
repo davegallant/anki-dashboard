@@ -8,6 +8,7 @@ import time
 
 from anki.collection import Collection
 from anki.scheduler.v3 import CardAnswer
+from anki.scheduler_pb2 import QueuedCards
 from anki.utils import ids2str
 
 PLAY_RE = re.compile(r"\[anki:play:([qa]):(\d+)\]")
@@ -15,6 +16,8 @@ PLAY_RE = re.compile(r"\[anki:play:([qa]):(\d+)\]")
 TYPE_RE = re.compile(r"\[\[type:(.+?)\]\]")
 # Where the comparison goes on the back; the review page fills it in.
 TYPEANS_SLOT = "<!--typeans-->"
+# Which of the three counts a card belongs to, by the queue Anki took it from.
+QUEUES = {QueuedCards.NEW: "new", QueuedCards.LEARNING: "learn", QueuedCards.REVIEW: "review"}
 RATINGS = {1: CardAnswer.AGAIN, 2: CardAnswer.HARD, 3: CardAnswer.GOOD, 4: CardAnswer.EASY}
 
 
@@ -189,7 +192,7 @@ def next_card(col: Collection, did: int) -> dict:
         return {"counts": counts, "card": None, "more": held, "undo": undoable}
     card = col.get_card(q.cards[0].card.id)
     return {"counts": counts, "undo": undoable, "card": {
-        "cid": card.id, "ord": card.ord, "flag": card.user_flag(),
+        "cid": card.id, "ord": card.ord, "flag": card.user_flag(), "queue": QUEUES[q.cards[0].queue],
         **card_sides(col, card),
         "choices": choices(col, card.id),
     }}

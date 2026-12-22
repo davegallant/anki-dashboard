@@ -27,7 +27,15 @@
     return b;
   }
 
-  function setCounts(c) { el("new").textContent = c.new; el("learn").textContent = c.learn; el("due").textContent = c.review; }
+  // Like Anki, the count the current card belongs to is underlined.
+  function setCounts(c, queue) {
+    for (const [id, key, name] of [["new", "new", "New"], ["learn", "learn", "Learning"], ["due", "review", "Due"]]) {
+      const b = el(id), on = key === queue;
+      b.textContent = c[key];
+      b.title = on ? `${name} (this card)` : name;
+      if (on) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
+    }
+  }
 
   el("more").addEventListener("click", async () => {
     el("more").disabled = true;
@@ -38,7 +46,7 @@
 
   async function next() {
     const r = await api(`/api/decks/${DID}/next`);
-    setCounts(r.counts);
+    setCounts(r.counts, r.card && r.card.queue);
     el("undo").disabled = !r.undo;
     cur = r.card;
     media = r.media || media;
