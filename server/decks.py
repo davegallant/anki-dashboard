@@ -27,10 +27,29 @@ def choices(col: Collection, cid: int) -> list[dict]:
 
 def answer(col: Collection, cid: int, rating: int, ms: int) -> None:
     """Answer through Anki's scheduler; `ms` is capped at 60 s like Anki."""
+    # A sync drops Anki's study queue; without one, undoing this answer wouldn't bring the card back up.
+    col.sched.get_queued_cards(fetch_limit=1)
     card = col.get_card(cid)
     card.timer_started = time.time() - max(0, min(ms, 60000)) / 1000
     states = col._backend.get_scheduling_states(cid)
     col.sched.answer_card(col.sched.build_answer(card=card, states=states, rating=RATINGS[rating]))
+
+
+def can_undo(col: Collection) -> bool:
+    """Whether Anki's last step was made while reviewing. Anything else, such as
+    opening another deck or a change in Settings, isn't this page's to undo; a
+    sync clears Anki's undo history."""
+    tr = col.tr
+    return col.undo_status().undo in (tr.actions_answer_card(), tr.studying_bury(),
+                                      tr.studying_suspend(), tr.actions_set_flag())
+
+
+def undo(col: Collection) -> bool:
+    """Take back the last review step; the card it touched comes up next."""
+    if not can_undo(col):
+        return False
+    col.undo()
+    return True
 
 
 def other_decks(col: Collection, include_hidden: bool = False) -> list[dict]:
@@ -127,16 +146,17 @@ def next_card(col: Collection, did: int) -> dict:
     col.decks.select(did)
     q = col.sched.get_queued_cards(fetch_limit=1)
     counts = {"new": q.new_count, "learn": q.learning_count, "review": q.review_count}
+    undoable = can_undo(col)
     if not q.cards:
         # New cards left that today's limit held back: the done screen offers more.
         held = q.new_count == 0 and bool(col.db.scalar(
             f"select 1 from cards where queue = 0 and did in {ids2str(col.decks.deck_and_child_ids(did))} limit 1"))
-        return {"counts": counts, "card": None, "more": held}
+        return {"counts": counts, "card": None, "more": held, "undo": undoable}
     card = col.get_card(q.cards[0].card.id)
     sounds = {"q": _sounds(card.question_av_tags()), "a": _sounds(card.answer_av_tags())}
     question = card.question()
     field = _type_field(col, card, question)
-    return {"counts": counts, "card": {
+    return {"counts": counts, "undo": undoable, "card": {
         "cid": card.id, "ord": card.ord,
         "question": _render(_type_question(field, question), sounds),
         "answer": _render(_type_answer(field, card.answer()), sounds),

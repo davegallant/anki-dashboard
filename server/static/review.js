@@ -9,7 +9,7 @@
   const bar = document.getElementById("bar");
   const doneBox = document.getElementById("done");
   const el = (id) => document.getElementById(id);
-  let cur = null, media = "/media/", t0 = 0, answered = 0, revealed = false;
+  let cur = null, media = "/media/", t0 = 0, answered = 0, revealed = false, busy = false;
 
   async function api(path, body) {
     const init = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
@@ -57,8 +57,9 @@
     document.addEventListener("keydown", (e) => {
       const t = e.target;
       if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable) && e.key !== "Enter") return;
-      if (front ? (e.key === " " || e.key === "Enter") : /^[1-4]$/.test(e.key)) {
-        e.preventDefault(); send({ kind: "key", key: e.key });
+      const ctrl = e.ctrlKey || e.metaKey;
+      if (ctrl ? e.key === "z" : e.key === "r" || (front ? (e.key === " " || e.key === "Enter") : /^[1-4]$/.test(e.key))) {
+        e.preventDefault(); send({ kind: "key", key: e.key, ctrl });
       }
     });
     async function show(m) {
@@ -121,7 +122,7 @@
     const m = e.data;
     if (m.kind === "ready") onReady();
     else if (m.kind === "play" && typeof m.src === "string") play([m.src]);
-    else if (m.kind === "key") onKey({ key: String(m.key), preventDefault() {} });
+    else if (m.kind === "key") onKey({ key: String(m.key), ctrlKey: m.ctrl === true, preventDefault() {} });
     else if (m.kind === "typed" && typedWaits.has(m.id)) typedWaits.get(m.id)(String(m.value ?? ""));
   });
   // Ask the card what was typed in its type-in-the-answer box.
@@ -156,6 +157,7 @@
   async function next() {
     const r = await api(`/api/decks/${DID}/next`);
     setCounts(r.counts);
+    el("undo").disabled = !r.undo;
     cur = r.card;
     media = r.media || media;
     revealed = false;
@@ -164,6 +166,7 @@
       el("more").hidden = !r.more;
       return;
     }
+    frame.hidden = false; doneBox.hidden = true;
     t0 = Date.now();
     await render(cur.question, true);
     play(cur.audio.q);
@@ -188,17 +191,41 @@
     bar.replaceChildren(...cur.choices.map((c) => button(`r${c.rating}`, c.name, c.interval, () => answer(c.rating))));
   }
 
-  async function answer(rating) {
+  // One step at a time: a second key press while one is saving does nothing.
+  async function step(fn) {
+    if (busy) return;
+    busy = true;
+    try { await fn(); await next(); } finally { busy = false; }
+  }
+
+  function answer(rating) {
     if (!cur || !revealed) return;
-    const cid = cur.cid;
-    cur = null;
-    await api("/api/decks/answer", { cid, rating, ms: Date.now() - t0 });
-    if (++answered % 10 === 0) api("/api/sync", {}).catch(() => {});
-    next();
+    const cid = cur.cid, ms = Date.now() - t0;
+    return step(async () => {
+      cur = null;
+      // Syncing clears Anki's undo history, so it goes before the answer: the last one can always be undone.
+      if (answered && answered % 10 === 0) await api("/api/sync", {}).catch(() => {});
+      await api("/api/decks/answer", { cid, rating, ms });
+      answered++;
+    });
+  }
+
+  function undo() {
+    if (el("undo").disabled) return;
+    return step(() => api("/api/decks/undo", {}));
+  }
+  el("undo").addEventListener("click", () => { el("undo").blur(); undo(); });
+
+  // The sounds of the side that is showing; a back without its own repeats the front's.
+  function replay() {
+    if (cur) play(revealed && cur.audio.a.length ? cur.audio.a : cur.audio.q);
   }
 
   function onKey(e) {
-    if ((e.key === " " || e.key === "Enter") && !revealed) { e.preventDefault(); reveal(); }
+    if (e.altKey) return;
+    if (e.ctrlKey || e.metaKey) { if (e.key === "z") { e.preventDefault(); undo(); } }
+    else if (e.key === "r") { e.preventDefault(); replay(); }
+    else if ((e.key === " " || e.key === "Enter") && !revealed) { e.preventDefault(); reveal(); }
     else if (revealed && /^[1-4]$/.test(e.key)) { e.preventDefault(); answer(Number(e.key)); }
   }
   addEventListener("keydown", onKey);

@@ -155,6 +155,9 @@ def test_other_decks_tab_and_review(settings, sync_server, tmp_path):
     ok = c.post("/api/decks/answer", json={"cid": nxt["card"]["cid"], "rating": 3, "ms": 2000})
     assert ok.json() == {"ok": True}
     assert c.get(f"/api/decks/{did}/next").json()["counts"]["new"] == 0
+    assert c.post("/api/decks/undo", json={}).json() == {"undone": True}
+    assert c.get(f"/api/decks/{did}/next").json()["card"]["cid"] == nxt["card"]["cid"]
+    assert c.post("/api/decks/undo", json={}).json() == {"undone": False}
     assert c.post("/api/decks/answer", json={"cid": 1, "rating": 9, "ms": 0}).status_code == 400
 
 

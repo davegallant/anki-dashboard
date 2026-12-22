@@ -1,7 +1,7 @@
 # tests/test_server_decks.py
 from anki.collection import Collection
 
-from server.decks import TYPEANS_SLOT, answer, compare_typed, deck_list_html, next_card, other_decks
+from server.decks import TYPEANS_SLOT, answer, compare_typed, deck_list_html, next_card, other_decks, undo
 
 
 def _col(tmp_path):
@@ -44,10 +44,46 @@ def test_next_card_renders_and_answers(tmp_path):
     col.close()
 
 
+def test_undo_takes_back_the_last_answer(tmp_path):
+    col, verbs = _col(tmp_path)
+    r = next_card(col, verbs)
+    assert r["undo"] is False and undo(col) is False  # opening a deck isn't undone
+    cid = r["card"]["cid"]
+    answer(col, cid, 3, 3000)
+    assert next_card(col, verbs)["undo"] is True
+    assert undo(col) is True
+    r = next_card(col, verbs)
+    assert r["card"]["cid"] == cid and r["counts"]["new"] == 2 and r["undo"] is False
+    assert col.db.scalar("select count() from revlog") == 0
+    col.close()
+
+
+def test_undo_works_when_the_study_queue_was_dropped(tmp_path):
+    col, verbs = _col(tmp_path)  # a sync drops the queue; so does reopening
+    cid = next_card(col, verbs)["card"]["cid"]
+    col.close()
+    col.reopen()
+    answer(col, cid, 3, 3000)
+    next_card(col, verbs)
+    assert undo(col) is True
+    r = next_card(col, verbs)
+    assert r["card"]["cid"] == cid and r["counts"]["new"] == 2
+    col.close()
+
+
+def test_undo_stays_within_the_deck_being_reviewed(tmp_path):
+    col, verbs = _col(tmp_path)
+    answer(col, next_card(col, verbs)["card"]["cid"], 3, 3000)
+    assert next_card(col, col.decks.id("Spanish"))["undo"] is False
+    assert undo(col) is False
+    assert col.db.scalar("select count() from revlog") == 1
+    col.close()
+
+
 def test_next_card_empty_deck(tmp_path):
     col = Collection(str(tmp_path / "e.anki2"))
     did = col.decks.id("Empty")
-    assert next_card(col, did) == {"counts": {"new": 0, "learn": 0, "review": 0}, "card": None, "more": False}
+    assert next_card(col, did) == {"counts": {"new": 0, "learn": 0, "review": 0}, "card": None, "more": False, "undo": False}
     col.close()
 
 

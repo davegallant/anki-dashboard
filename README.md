@@ -9,6 +9,7 @@ through the sync server, so desktop Anki and AnkiDroid see the same progress.
 
 - **Decks:** every deck with cards, with Anki's New / Learn / Due counts.
 - **Review:** Show answer (Space), then Again / Hard / Good / Easy (1–4).
+  Undo (Ctrl+Z) takes back the last answer and R replays the audio.
   Cards use the deck's own templates, styling, media and scripts, and
   type-in-the-answer fields work like in Anki. Deck scripts run in an isolated
   frame that can't reach your account or send data anywhere; scripts that call
