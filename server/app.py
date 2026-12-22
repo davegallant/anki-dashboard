@@ -32,6 +32,7 @@ from .decks import (answer, bury, compare_typed, deck_list_html, next_card, othe
 from .importdeck import (Busy, DeckImportError, Jobs, add_deck, check_url, clear_temp, receive,
                          temp_path, validate)
 from .manage import delete_deck, manage_page, more_today, set_hidden, set_limit
+from .stats import stats_page
 from .sync import SyncConflict, login, sync
 
 log = logging.getLogger("anki_dashboard")
@@ -52,9 +53,9 @@ MEDIA_HEADERS = {"Content-Security-Policy": "default-src 'none'; style-src 'unsa
                  "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=86400"}
 # Signed media links last this long; each card fetch hands out a fresh one.
 MEDIA_TOKEN_AGE = 12 * 3600
-# Top bar: back to the deck list on the left (on inner pages); Settings and who is signed in on the right.
+# Top bar: back to the deck list on the left (on inner pages); Stats, Settings and who is signed in on the right.
 NAV = ('<nav class="topbar"><span class="left">{back}</span>'
-       '<span class="side"><a href="/settings" class="tab">⚙️ Settings</a><span class="who">👤 {user}</span>' + TOGGLE +
+       '<span class="side"><a href="/stats" class="tab">📊 Stats</a><a href="/settings" class="tab">⚙️ Settings</a><span class="who">👤 {user}</span>' + TOGGLE +
        '<form method="post" action="/logout" style="margin:0"><button class="out">Sign out ↪</button></form>'
        '</span></nav>')
 BACK = '<a href="/" class="tab">← Decks</a>'
@@ -288,9 +289,23 @@ def create_app(settings: Settings) -> Starlette:
         except ValueError as e:
             return JSONResponse({"error": str(e)}, status_code=404)
 
-    def settings_html(user: str, body: str) -> str:
-        return SHELL.format(lang="en", title="Anki Dashboard · Settings", banner=NAV.format(back=BACK, user=html.escape(user)),
+    def inner_page(user: str, title: str, body: str) -> str:
+        return SHELL.format(lang="en", title=f"Anki Dashboard · {title}", banner=NAV.format(back=BACK, user=html.escape(user)),
                             body=body, shim="", footer=footer)
+
+    def settings_html(user: str, body: str) -> str:
+        return inner_page(user, "Settings", body)
+
+    async def stats(request: Request):
+        user = signed_in(request)
+        if not user:
+            return RedirectResponse("/login", status_code=302)
+        deck, span = request.query_params.get("deck", ""), request.query_params.get("range", "")
+
+        def render():
+            with store.open_col(user) as col:
+                return stats_page(col, int(deck) if deck.isdecimal() else None, span)
+        return HTMLResponse(inner_page(user, "Stats", await run_in_threadpool(render)))
 
     async def settings_page(request: Request):
         user = signed_in(request)
@@ -400,6 +415,7 @@ def create_app(settings: Settings) -> Starlette:
             Route("/logout", logout, methods=["POST"]),
             Route("/healthz", healthz),
             Route("/favicon.ico", lambda r: RedirectResponse("/static/favicon.svg", status_code=301)),
+            Route("/stats", stats),
             Route("/settings", settings_page, methods=["GET", "POST"]),
             Route("/settings/import", deck_import, methods=["GET", "POST"]),
             Route("/decks", lambda r: RedirectResponse("/settings", status_code=301)),  # its old address

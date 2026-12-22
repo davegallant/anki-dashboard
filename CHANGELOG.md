@@ -16,6 +16,8 @@ All notable changes to this project are documented here. The format follows
   these too.
 - Install to a phone's home screen or a desktop as an app. It still needs a
   connection.
+- Stats page: reviews and upcoming cards by day or week, retention, streak and
+  card counts, for everything or one deck.
 - Formulas (MathJax) render on cards, chemistry included. MathJax ships with
   the app, so nothing loads from other servers.
 - Sign-in limit: 5 wrong passwords for a username within 5 minutes block
