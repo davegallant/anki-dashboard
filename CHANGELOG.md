@@ -18,6 +18,8 @@ All notable changes to this project are documented here. The format follows
   connection.
 - Stats page: reviews and upcoming cards by day or week, retention, streak and
   card counts, for everything or one deck.
+- Card browser: find cards with Anki's search, look at both sides, and suspend
+  or unsuspend them.
 - Formulas (MathJax) render on cards, chemistry included. MathJax ships with
   the app, so nothing loads from other servers.
 - Sign-in limit: 5 wrong passwords for a username within 5 minutes block

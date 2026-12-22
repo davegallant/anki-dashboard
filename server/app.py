@@ -22,6 +22,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, PlainT
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
+from .browse import browse_page, preview, status, unsuspend
 from .limit import LoginLimit
 from .profiles import ProfileStore
 from .remind import loop as remind_loop
@@ -53,9 +54,9 @@ MEDIA_HEADERS = {"Content-Security-Policy": "default-src 'none'; style-src 'unsa
                  "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=86400"}
 # Signed media links last this long; each card fetch hands out a fresh one.
 MEDIA_TOKEN_AGE = 12 * 3600
-# Top bar: back to the deck list on the left (on inner pages); Stats, Settings and who is signed in on the right.
+# Top bar: back to the deck list on the left (on inner pages); Browse, Stats, Settings and who is signed in on the right.
 NAV = ('<nav class="topbar"><span class="left">{back}</span>'
-       '<span class="side"><a href="/stats" class="tab">📊 Stats</a><a href="/settings" class="tab">⚙️ Settings</a><span class="who">👤 {user}</span>' + TOGGLE +
+       '<span class="side"><a href="/browse" class="tab">🔎<span class="lbl"> Browse</span></a><a href="/stats" class="tab">📊<span class="lbl"> Stats</span></a><a href="/settings" class="tab">⚙️<span class="lbl"> Settings</span></a><span class="who">👤 {user}</span>' + TOGGLE +
        '<form method="post" action="/logout" style="margin:0"><button class="out">Sign out ↪</button></form>'
        '</span></nav>')
 BACK = '<a href="/" class="tab">← Decks</a>'
@@ -257,7 +258,7 @@ def create_app(settings: Settings) -> Starlette:
 
     def api_card_action(col, body, request):
         cid, action, flag = body.get("cid"), body.get("action"), body.get("flag")
-        if type(cid) is not int or action not in ("bury", "suspend", "flag"):
+        if type(cid) is not int or action not in ("bury", "suspend", "unsuspend", "flag"):
             return JSONResponse({"error": "bad action"}, status_code=400)
         if action == "flag" and (type(flag) is not int or not 0 <= flag <= 7):
             return JSONResponse({"error": "bad flag"}, status_code=400)
@@ -266,9 +267,16 @@ def create_app(settings: Settings) -> Starlette:
             bury(col, cid)
         elif action == "suspend":
             suspend(col, cid)
+        elif action == "unsuspend":
+            unsuspend(col, cid)
         else:
             set_flag(col, cid, flag)
-        return {"ok": True}
+        return {"ok": True, "status": status(col, col.get_card(cid))}
+
+    def api_card(col, body, request):
+        cid = request.path_params["cid"]
+        card_or_404(col, cid)
+        return {**preview(col, cid), "media": media_base(signed_in(request))}
 
     def api_deck_undo(col, body, request):
         return {"undone": undo(col)}
@@ -306,6 +314,19 @@ def create_app(settings: Settings) -> Starlette:
             with store.open_col(user) as col:
                 return stats_page(col, int(deck) if deck.isdecimal() else None, span)
         return HTMLResponse(inner_page(user, "Stats", await run_in_threadpool(render)))
+
+    async def browse(request: Request):
+        user = signed_in(request)
+        if not user:
+            return RedirectResponse("/login", status_code=302)
+        args = request.query_params
+        deck, page = args.get("deck", ""), args.get("page", "")
+
+        def render():
+            with store.open_col(user) as col:
+                return browse_page(col, args.get("q", ""), int(deck) if deck.isdecimal() else None,
+                                   int(page) if page.isdecimal() else 1)
+        return HTMLResponse(inner_page(user, "Browse", await run_in_threadpool(render)))
 
     async def settings_page(request: Request):
         user = signed_in(request)
@@ -416,12 +437,14 @@ def create_app(settings: Settings) -> Starlette:
             Route("/healthz", healthz),
             Route("/favicon.ico", lambda r: RedirectResponse("/static/favicon.svg", status_code=301)),
             Route("/stats", stats),
+            Route("/browse", browse),
             Route("/settings", settings_page, methods=["GET", "POST"]),
             Route("/settings/import", deck_import, methods=["GET", "POST"]),
             Route("/decks", lambda r: RedirectResponse("/settings", status_code=301)),  # its old address
             Route("/study/deck/{did:int}", study_deck),
             Route("/api/decks/{did:int}/next", api(api_deck_next)),
             Route("/api/decks/answer", api(api_deck_answer), methods=["POST"]),
+            Route("/api/cards/{cid:int}", api(api_card)),
             Route("/api/cards/action", api(api_card_action), methods=["POST"]),
             Route("/api/decks/undo", api(api_deck_undo), methods=["POST"]),
             Route("/api/decks/typed", api(api_deck_typed), methods=["POST"]),

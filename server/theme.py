@@ -22,6 +22,8 @@ body { margin: 0; background: var(--sh-bg); color: var(--sh-ink);
 .topbar .left { display: flex; gap: 8px; }
 @media (max-width: 760px) {
   .topbar { flex-wrap: wrap; }
+  /* Icons only, with the names kept for screen readers. */
+  .topbar .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 .tab { white-space: nowrap; padding: 6px 14px; border-radius: 14px; text-decoration: none; font-size: 16px;
   color: var(--sh-tabink); background: var(--sh-tab); }

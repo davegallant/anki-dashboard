@@ -16,6 +16,8 @@ through the sync server, so desktop Anki and AnkiDroid see the same progress.
   frame that can't reach your account or send data anywhere; scripts that call
   desktop- or AnkiDroid-only APIs won't work. When today's new cards are
   used up, "Add 10 more new cards today" raises Anki's "Today only" limit.
+- **Browse:** find cards with Anki's search (`tag:verb`, `is:due`), look at both
+  sides and suspend them. Editing stays in desktop Anki.
 - **Stats:** reviews and upcoming cards over a month or year, retention, your
   streak and card counts, for everything or one deck.
 - **Settings:** add a shared deck from a direct `.apkg` link (such as a GitHub
@@ -47,7 +49,7 @@ Other self-hosted projects cover more of Anki, and may suit you better:
 
 | | Syncs with | Accounts | Reminders | Card search | Stats |
 |---|---|---|---|---|---|
-| **Anki Dashboard** | your sync server | your sync server's | daily, via Gotify | no | yes |
+| **Anki Dashboard** | your sync server | your sync server's | daily, via Gotify | yes | yes |
 | [AnkiBase](https://github.com/Macro002/AnkiBase) | AnkiWeb, your sync server or its own | its own, multi-user | not documented | yes | yes |
 | [Cardly](https://github.com/cardly-anki/cardly) | is a sync server itself | its own, multi-user | not documented | yes | yes |
 | [Better Anki Web](https://github.com/0liverKot/Better-Anki-Web) | AnkiWeb or your sync server | one password | not documented | yes | no |

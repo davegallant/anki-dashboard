@@ -162,9 +162,9 @@ def test_other_decks_tab_and_review(settings, sync_server, tmp_path):
     for bad in ({"cid": "1", "action": "bury"}, {"cid": cid, "action": "delete"}, {"cid": cid, "action": "flag", "flag": 8}):
         assert c.post("/api/cards/action", json=bad).status_code == 400
     assert c.post("/api/cards/action", json={"cid": 1, "action": "bury"}).status_code == 404
-    assert c.post("/api/cards/action", json={"cid": cid, "action": "flag", "flag": 1}).json() == {"ok": True}
+    assert c.post("/api/cards/action", json={"cid": cid, "action": "flag", "flag": 1}).json() == {"ok": True, "status": "New"}
     assert c.get(f"/api/decks/{did}/next").json()["card"]["flag"] == 1
-    assert c.post("/api/cards/action", json={"cid": cid, "action": "suspend"}).json() == {"ok": True}
+    assert c.post("/api/cards/action", json={"cid": cid, "action": "suspend"}).json() == {"ok": True, "status": "Suspended"}
     assert c.get(f"/api/decks/{did}/next").json()["card"] is None
     assert c.post("/api/decks/answer", json={"cid": 1, "rating": 9, "ms": 0}).status_code == 400
 
@@ -431,7 +431,7 @@ def test_deck_list_and_limits(settings, sync_server, tmp_path):
 def test_settings_button(settings, sync_server):
     c = TestClient(create_app(settings))
     r = c.post("/login", data={"username": "dev", "password": "pw"})
-    assert '<a href="/settings" class="tab">⚙️ Settings</a>' in r.text
+    assert '<a href="/settings" class="tab">⚙️<span class="lbl"> Settings</span></a>' in r.text
     page = c.get("/settings").text
     assert "<h1>⚙️ Settings</h1>" in page and 'class="topbar"' in page and "setTheme" in page  # shared shell
     assert c.get("/decks", follow_redirects=False).headers["location"] == "/settings"  # its old address

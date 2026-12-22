@@ -1,0 +1,33 @@
+.browse { max-width: 1080px; margin: 8px auto 32px; padding: 0 16px; }
+.browse h1 { font-size: 26px; }
+.browse .filters { display: flex; gap: 10px; flex-wrap: wrap; }
+.browse input, .browse select { font: inherit; font-size: 16px; padding: 9px 14px; border-radius: 14px; border: 2px solid var(--sh-line);
+  background: var(--sh-card); color: var(--sh-ink); min-width: 0; }
+.browse input { flex: 1 1 260px; } .browse select { flex: 0 1 220px; }
+.browse .note { color: var(--sh-mute); font-size: 14px; }
+.browse code { font-size: 13px; background: var(--sh-tab); border-radius: 6px; padding: 1px 5px; }
+.browse .err { background: #fde3e6; color: #8a1f2d; padding: 10px 14px; border-radius: 14px; }
+:root.dark .browse .err { background: #4a2328; color: #ffc9cf; }
+.browse .split { display: flex; gap: 16px; align-items: flex-start; }
+.browse .split > div { flex: 1; min-width: 0; }
+.cards { list-style: none; margin: 0; padding: 0; }
+.cards button { font: inherit; display: block; width: 100%; text-align: left; padding: 10px 14px; margin: 0 0 6px; border: 2px solid transparent;
+  border-radius: 14px; background: var(--sh-card); color: var(--sh-ink); box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.cards button[aria-current] { border-color: #2f7de1; }
+.cards .q, .cards .a, .cards .meta { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cards .q { font-size: 17px; } .cards .a { color: var(--sh-mute); } .cards .meta { color: var(--sh-mute); font-size: 13px; margin-top: 2px; }
+.flag { margin-right: 6px; }
+.f1 { color: #e25252; } .f2 { color: #e8963a; } .f3 { color: #3fae5a; } .f4 { color: #3f82e0; } .f5 { color: #e070c0; } .f6 { color: #2fb5b0; } .f7 { color: #9060d8; }
+.pager { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; font-size: 14px; }
+.pager .off { opacity: .4; }
+#preview { flex: 1; min-width: 0; position: sticky; top: 12px; height: calc(100vh - 24px); max-height: 620px; display: flex; flex-direction: column;
+  border-radius: 14px; overflow: hidden; background: var(--sh-card); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+#preview[hidden] { display: none; }
+#preview .tools { display: flex; gap: 8px; padding: 10px; border-bottom: 1px solid var(--sh-line); }
+#preview .tools .btn { font-size: 14px; padding: 8px 12px; } #preview #close { margin-left: auto; }
+#preview [hidden] { display: none; }
+#card { flex: 1; width: 100%; border: 0; background: #fff; }
+:root.dark #card { background: #22242b; }
+@media (max-width: 760px) {
+  #preview { position: fixed; inset: 0; top: 0; height: auto; max-height: none; border-radius: 0; z-index: 2; }
+}

@@ -164,6 +164,19 @@ def compare_typed(col: Collection, cid: int, typed: str) -> str:
     return f'<div style="{field["style"]}">{diff}</div>'
 
 
+def card_sides(col: Collection, card) -> dict:
+    """Both sides as HTML for the card frame, with their sounds."""
+    sounds = {"q": _sounds(card.question_av_tags()), "a": _sounds(card.answer_av_tags())}
+    question = card.question()
+    field = _type_field(col, card, question)
+    return {
+        "question": _render(_type_question(field, question), sounds),
+        "answer": _render(_type_answer(field, card.answer()), sounds),
+        "typing": bool(field and not field["missing"] and not field.get("empty")),
+        "audio": sounds,
+    }
+
+
 def next_card(col: Collection, did: int) -> dict:
     col.decks.select(did)
     q = col.sched.get_queued_cards(fetch_limit=1)
@@ -175,15 +188,9 @@ def next_card(col: Collection, did: int) -> dict:
             f"select 1 from cards where queue = 0 and did in {ids2str(col.decks.deck_and_child_ids(did))} limit 1"))
         return {"counts": counts, "card": None, "more": held, "undo": undoable}
     card = col.get_card(q.cards[0].card.id)
-    sounds = {"q": _sounds(card.question_av_tags()), "a": _sounds(card.answer_av_tags())}
-    question = card.question()
-    field = _type_field(col, card, question)
     return {"counts": counts, "undo": undoable, "card": {
         "cid": card.id, "ord": card.ord, "flag": card.user_flag(),
-        "question": _render(_type_question(field, question), sounds),
-        "answer": _render(_type_answer(field, card.answer()), sounds),
-        "typing": bool(field and not field["missing"] and not field.get("empty")),
-        "audio": sounds,
+        **card_sides(col, card),
         "choices": choices(col, card.id),
     }}
 
