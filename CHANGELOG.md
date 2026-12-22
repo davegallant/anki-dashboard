@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Sign-in limit: 5 wrong passwords for a username within 5 minutes block
+  sign-in for that username for 5 minutes.
+
 ## [0.0.1] - 2026-12-20
 
 First release: Anki in the browser on top of an Anki sync server.

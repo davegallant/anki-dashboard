@@ -10,6 +10,7 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+from anki.errors import SyncError, SyncErrorKind
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
@@ -20,6 +21,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, PlainT
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
+from .limit import LoginLimit
 from .profiles import ProfileStore
 from .remind import loop as remind_loop
 from .settings import Settings
@@ -35,6 +37,7 @@ HERE = Path(__file__).parent
 LOGIN_HTML = (HERE / "templates" / "login.html").read_text(encoding="utf-8")
 REVIEW_HTML = (HERE / "static" / "review.html").read_text(encoding="utf-8")
 LOGIN_ERROR = '<p class="err">Wrong username or password</p>'
+LOGIN_WAIT = '<p class="err">Too many attempts, try again in a few minutes</p>'
 
 
 # Card media from the Anki media folder: a plain file name (any
@@ -126,6 +129,8 @@ def create_app(settings: Settings) -> Starlette:
         return HTMLResponse(SHELL.format(lang="en", title="Anki Dashboard", banner=banner, body=body, shim="",
                                          footer=footer))
 
+    login_limit = LoginLimit()
+
     async def login_page(request: Request):
         # Post/redirect/get: Back and Refresh never resubmit the password form.
         if request.method == "GET":
@@ -133,17 +138,25 @@ def create_app(settings: Settings) -> Starlette:
             if user and store.exists(user):
                 return RedirectResponse("/", status_code=303)
             page = LOGIN_HTML.replace("{footer}", footer)
-            page = page.replace("{error}", LOGIN_ERROR if request.query_params.get("error") else "")
+            error = request.query_params.get("error")
+            page = page.replace("{error}", LOGIN_WAIT if error == "wait" else LOGIN_ERROR if error else "")
             page = page.replace("</head>", THEME_HEAD + "</head>")
             return HTMLResponse(page, headers={"Cache-Control": "no-store"})
         form = await request.form()
         user = str(form.get("username", "")).strip()
         password = str(form.get("password", ""))
+        started = login_limit.start(user)
+        if started is None:
+            log.info("sign-in blocked for %r: too many attempts", user)
+            return RedirectResponse("/login?error=wait", status_code=303)
         try:
             await run_in_threadpool(login, store, settings, user, password)
         except Exception as e:
+            if not (isinstance(e, SyncError) and e.kind == SyncErrorKind.AUTH):
+                login_limit.refund(user, started)  # e.g. the sync server is down
             log.info("failed sign-in for %r: %s", user, e)
             return RedirectResponse("/login?error=1", status_code=303)
+        login_limit.clear(user)
         request.session["user"] = user
         return RedirectResponse("/", status_code=303)
 
