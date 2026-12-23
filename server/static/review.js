@@ -166,6 +166,8 @@
     closeMenu();
     if (b.dataset.action === "replay") replay(); else setAside(b.dataset.action);
   });
+  // Browse opens in a new tab, so the session stays where it was.
+  el("browse").addEventListener("click", closeMenu);
   addEventListener("click", (e) => { if (!el("menu").contains(e.target)) closeMenu(); });
   addEventListener("blur", closeMenu);  // a click in the card
 
@@ -174,6 +176,7 @@
     if (e.ctrlKey || e.metaKey) { if (e.key === "z") { e.preventDefault(); undo(); } }
     else if (e.key === "Escape") closeMenu();
     else if (e.key === "r") { e.preventDefault(); replay(); }
+    else if (e.key === "b") { e.preventDefault(); el("browse").click(); }
     else if (e.key === "-") { e.preventDefault(); setAside("bury"); }
     else if (e.key === "@") { e.preventDefault(); setAside("suspend"); }
     else if ((e.key === " " || e.key === "Enter") && !revealed) { e.preventDefault(); reveal(); }

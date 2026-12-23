@@ -41,6 +41,7 @@ def _seed(path, media, endpoint):
         add("Menu", f"menu{i}")
         add("Counts", f"count{i}")
         add("Errors", f"error{i}")
+    add("Browsing", "browsing")
     add("Math", r"Area \(\pi r^2\) \(\ce{H2O}\)", r"\[\frac13\]")
     spoken = col.models.copy(basic)
     spoken["tmpls"][0]["qfmt"] = "{{tts en_US:Front}} {{Front}}"
@@ -168,6 +169,30 @@ def test_bury_suspend_and_flag(page):
         page.click("#undo")
         _shows(page, text)
     pw.expect(page.locator("#flag")).to_be_visible()
+
+
+def test_browse_the_deck_in_a_new_tab(page):
+    _open(page, "Browsing")
+    page.keyboard.press("Space")
+    page.wait_for_selector("#bar .r3")
+
+    def browses(act):
+        with page.context.expect_page() as tab:
+            act()
+        pw.expect(tab.value.locator(".cards button")).to_have_count(1)
+        pw.expect(tab.value.locator("select[name=deck] option:checked")).to_have_text("Browsing")
+        tab.value.close()
+    page.click("#menu summary")
+    browses(lambda: page.click("#menu a"))
+    pw.expect(page.locator("#menu .items")).to_be_hidden()
+    browses(lambda: page.keyboard.press("b"))
+    _qa(page).click()
+    browses(lambda: page.keyboard.press("b"))  # from inside the card too
+    pw.expect(page.locator("#bar .r3")).to_be_visible()  # the session stays where it was
+    page.keyboard.press("4")
+    pw.expect(page.locator("#done")).to_be_visible()
+    page.click("#menu summary")
+    browses(lambda: page.click("#menu a"))
 
 
 def test_the_current_count_is_underlined_and_undo_works_when_done(page):

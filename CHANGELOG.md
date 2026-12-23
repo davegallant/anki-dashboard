@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Browse the deck you are reviewing: "Browse deck" in the ⋯ menu, or B, opens it
+  in a new tab and leaves the session where it was.
+
 ## [0.2.1] - 2026-12-22
 
 ### Fixed

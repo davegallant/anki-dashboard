@@ -10,9 +10,10 @@ header .tool { font-size: 14px; padding: 7px 12px; white-space: nowrap; }
 #menu summary::-webkit-details-marker { display: none; }
 #menu .items { position: absolute; right: 0; top: calc(100% + 6px); z-index: 2; width: 240px; padding: 6px; border-radius: 14px;
   background: var(--sh-card); border: 1px solid var(--line); box-shadow: 0 6px 24px rgba(0,0,0,.2); }
-#menu .items > button { font: inherit; display: flex; justify-content: space-between; width: 100%; padding: 10px 12px; border: 0;
+#menu .items > :is(button, a) { font: inherit; box-sizing: border-box; text-decoration: none; display: flex;
+  justify-content: space-between; width: 100%; padding: 10px 12px; border: 0;
   border-radius: 10px; background: none; color: var(--ink); text-align: left; }
-#menu .items > button:hover { background: var(--sh-tab); }
+#menu .items > :is(button, a):hover { background: var(--sh-tab); }
 #menu.none .items > button, #menu.none #flags { opacity: .4; pointer-events: none; }
 kbd { font: 13px ui-monospace, monospace; color: var(--soft); }
 #flags { display: flex; justify-content: space-between; padding: 8px 6px 4px; border-top: 1px solid var(--line); margin-top: 4px; }
