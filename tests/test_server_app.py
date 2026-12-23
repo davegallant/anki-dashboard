@@ -448,6 +448,14 @@ def test_mathjax_loads_in_the_card_frame(settings):
         assert r.status_code == 200 and r.headers["access-control-allow-origin"] == "*"
 
 
+def test_static_files_are_checked_for_updates(settings):
+    c = TestClient(create_app(settings))
+    r = c.get("/static/review.css")
+    assert r.headers["cache-control"] == "no-cache"
+    r = c.get("/static/review.css", headers={"If-None-Match": r.headers["etag"]})
+    assert r.status_code == 304 and r.headers["cache-control"] == "no-cache"
+
+
 def test_installs_as_an_app(settings):
     c = TestClient(create_app(settings))
     assert 'rel="manifest" href="/static/manifest.webmanifest"' in c.get("/login").text

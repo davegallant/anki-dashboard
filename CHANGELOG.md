@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- After an update, pages no longer mix with styles and scripts the browser kept
+  from the previous version.
+
 ## [0.3.0] - 2026-12-23
 
 ### Added

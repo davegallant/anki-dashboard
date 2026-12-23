@@ -74,6 +74,8 @@ class PublicStatic(StaticFiles):
     def file_response(self, *args, **kwargs) -> Response:
         response = super().file_response(*args, **kwargs)
         response.headers["Access-Control-Allow-Origin"] = "*"
+        # Check for a new version every time, or a page can get the last release's styles and scripts.
+        response.headers["Cache-Control"] = "no-cache"
         return response
 
 
