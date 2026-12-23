@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-22
+
 ### Fixed
 
 - Reviewing no longer freezes when a sync reorders the queue in a deck with both
@@ -85,7 +87,8 @@ First release: Anki in the browser on top of an Anki sync server.
 - Showing the answer no longer lags on decks with large fonts: the card frame
   loads once, so deck fonts download once instead of on every card.
 
-[Unreleased]: https://github.com/davegallant/anki-dashboard/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/davegallant/anki-dashboard/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/davegallant/anki-dashboard/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/davegallant/anki-dashboard/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/davegallant/anki-dashboard/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/davegallant/anki-dashboard/compare/v0.0.1...v0.1.0
