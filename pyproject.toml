@@ -1,6 +1,6 @@
 [project]
 name = "anki-dashboard"
-version = "0.3.0"
+version = "0.3.1"
 description = "Anki in the browser: your decks, Anki-style review and deck settings, on top of an Anki sync server."
 license = "MIT"
 requires-python = ">=3.13,<3.14"

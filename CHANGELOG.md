@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-23
+
 ### Fixed
 
 - After an update, pages no longer mix with styles and scripts the browser kept
@@ -99,7 +101,8 @@ First release: Anki in the browser on top of an Anki sync server.
 - Showing the answer no longer lags on decks with large fonts: the card frame
   loads once, so deck fonts download once instead of on every card.
 
-[Unreleased]: https://github.com/davegallant/anki-dashboard/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/davegallant/anki-dashboard/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/davegallant/anki-dashboard/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/davegallant/anki-dashboard/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/davegallant/anki-dashboard/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/davegallant/anki-dashboard/compare/v0.1.1...v0.2.0
