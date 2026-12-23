@@ -8,6 +8,7 @@ import re
 import time
 
 from anki.collection import Collection
+from anki.errors import InvalidInput
 from anki.scheduler.v3 import CardAnswer
 from anki.scheduler_pb2 import QueuedCards
 from anki.sound import SoundOrVideoTag
@@ -42,7 +43,14 @@ def answer(col: Collection, cid: int, rating: int, ms: int) -> None:
     card = col.get_card(cid)
     card.timer_started = time.time() - max(0, min(ms, 60000)) / 1000
     states = col._backend.get_scheduling_states(cid)
-    col.sched.answer_card(col.sched.build_answer(card=card, states=states, rating=RATINGS[rating]))
+    reply = col.sched.build_answer(card=card, states=states, rating=RATINGS[rating])
+    try:
+        col.sched.answer_card(reply)
+    except InvalidInput:
+        # "not at top of queue": a rebuilt queue can mix new and due cards in
+        # another order than when this card was shown. The error drops the queue,
+        # and without one Anki takes the answer to any card.
+        col.sched.answer_card(reply)
 
 
 def bury(col: Collection, cid: int) -> None:

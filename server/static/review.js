@@ -41,7 +41,7 @@
     el("more").disabled = true;
     try { await api("/api/decks/more", { did: Number(DID) }); } finally { el("more").disabled = false; }
     doneBox.hidden = true; frame.hidden = false;
-    next();
+    load();
   });
 
   async function next() {
@@ -65,6 +65,14 @@
     bar.replaceChildren(button("show", "Show answer", "Space", reveal));
   }
 
+  // The next card, or a button to try again when it can't be fetched.
+  async function load() {
+    try { await next(); } catch (e) {
+      console.error(e);
+      bar.replaceChildren(button("show", "Try again", "Something went wrong", load));
+    }
+  }
+
   // Type in the answer: what was typed, compared with the field by Anki's backend.
   async function typedAnswer(card) {
     const typed = await typedInCard();
@@ -84,10 +92,12 @@
   }
 
   // One step at a time: a second key press while one is saving does nothing.
+  // If saving fails, the server's next card shows where things stand.
   async function step(fn) {
     if (busy) return;
     busy = true;
-    try { await fn(); await next(); } finally { busy = false; }
+    try { await fn(); } catch (e) { console.error(e); }
+    try { await load(); } finally { busy = false; }
   }
 
   function answer(rating) {
@@ -172,5 +182,5 @@
   addEventListener("keydown", onKey);
   addEventListener("pagehide", () => navigator.sendBeacon && navigator.sendBeacon("/api/sync"));
 
-  next().catch((e) => { console.error(e); bar.textContent = "Something went wrong. Reload to try again."; });
+  load();
 })();

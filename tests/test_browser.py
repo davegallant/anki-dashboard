@@ -40,6 +40,7 @@ def _seed(path, media, endpoint):
     for i in range(3):
         add("Menu", f"menu{i}")
         add("Counts", f"count{i}")
+        add("Errors", f"error{i}")
     add("Math", r"Area \(\pi r^2\) \(\ce{H2O}\)", r"\[\frac13\]")
     spoken = col.models.copy(basic)
     spoken["tmpls"][0]["qfmt"] = "{{tts en_US:Front}} {{Front}}"
@@ -182,6 +183,26 @@ def test_the_current_count_is_underlined_and_undo_works_when_done(page):
     pw.expect(current).to_have_count(0)
     page.click("#undo")
     page.wait_for_selector("#bar .show")
+
+
+def test_a_failed_answer_does_not_freeze_the_page(page):
+    _open(page, "Errors")
+    _shows(page, "error0")
+    page.route("**/api/decks/answer", lambda r: r.fulfill(status=500), times=1)
+    _answer(page)  # not saved: the same card comes up again
+    page.wait_for_selector("#bar .show")
+    _shows(page, "error0")
+    _answer(page)
+    _shows(page, "error1")
+    # Nothing gets through: a button to try again once the server is back.
+    page.wait_for_selector("#bar .show")
+    page.route("**/api/decks/**", lambda r: r.abort())
+    _answer(page)
+    pw.expect(page.locator("#bar")).to_contain_text("Something went wrong")
+    page.unroute("**/api/decks/**")
+    page.click("#bar button")
+    page.wait_for_selector("#bar .show")
+    _shows(page, "error1")
 
 
 def test_formulas_render_without_other_servers(page, base):

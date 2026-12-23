@@ -7,6 +7,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Reviewing no longer freezes when a sync reorders the queue in a deck with both
+  new and due cards. Every tenth answer or so could be refused.
+- When an answer can't be saved, the page carries on with the next card or shows
+  a "Try again" button, instead of ignoring every button.
+
 ## [0.2.0] - 2026-12-21
 
 ### Added

@@ -49,6 +49,30 @@ def test_next_card_renders_and_answers(tmp_path):
     col.close()
 
 
+def test_answer_when_a_sync_reorders_the_queue(tmp_path):
+    """Anki mixes new and due cards afresh when it rebuilds the queue, so the
+    card on screen may no longer be the first one."""
+    col = Collection(str(tmp_path / "c.anki2"))
+    did = col.decks.id("Mixed")
+    for i in range(16):
+        n = col.new_note(col.models.by_name("Basic"))
+        n["Front"], n["Back"] = f"q{i}", "a"
+        col.add_note(n, did)
+    col.sched.set_due_date(col.find_cards("deck:Mixed")[:4], "0")
+    for _ in range(2):
+        answer(col, next_card(col, did)["card"]["cid"], 4, 0)
+    cid = next_card(col, did)["card"]["cid"]
+    col.close()
+    col = Collection(str(tmp_path / "c.anki2"))  # drops the queue, like a sync
+    assert col.sched.get_queued_cards(fetch_limit=1).cards[0].card.id != cid
+    reviews = "select count() from revlog where cid = ? and ease = 3"
+    answer(col, cid, 3, 3000)
+    assert col.db.scalar(reviews, cid) == 1
+    assert undo(col) is True
+    assert col.db.scalar(reviews, cid) == 0
+    col.close()
+
+
 def test_undo_takes_back_the_last_answer(tmp_path):
     col, verbs = _col(tmp_path)
     r = next_card(col, verbs)
