@@ -210,6 +210,7 @@ def next_card(col: Collection, did: int) -> dict:
     card = col.get_card(q.cards[0].card.id)
     return {"counts": counts, "undo": undoable, "card": {
         "cid": card.id, "ord": card.ord, "flag": card.user_flag(), "queue": QUEUES[q.cards[0].queue],
+        "autoplay": card.autoplay(),  # the deck preset's; the original deck's in a filtered deck
         **card_sides(col, card),
         "choices": choices(col, card.id),
     }}

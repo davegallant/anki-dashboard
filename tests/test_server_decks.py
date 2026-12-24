@@ -229,3 +229,34 @@ def test_cards_without_typing(tmp_path):
     card = next_card(col, verbs)["card"]
     assert card["typing"] is False and TYPEANS_SLOT not in card["answer"]
     col.close()
+
+
+def _autoplay_off(col, did):
+    conf = col.decks.config_dict_for_deck_id(did)
+    conf["autoplay"] = False
+    col.decks.update_config(conf)
+
+
+def test_autoplay_follows_the_preset(tmp_path):
+    col, verbs = _col(tmp_path)
+    assert next_card(col, verbs)["card"]["autoplay"] is True
+    _autoplay_off(col, verbs)
+    assert next_card(col, verbs)["card"]["autoplay"] is False
+    col.close()
+
+
+def test_autoplay_in_a_filtered_deck_uses_the_original_deck(tmp_path):
+    col, verbs = _col(tmp_path)
+    quiet = col.decks.add_config("Quiet")
+    deck = col.decks.get(verbs)
+    deck["conf"] = quiet["id"]
+    col.decks.save(deck)
+    _autoplay_off(col, verbs)
+    filtered = col.decks.new_filtered("Filtered")
+    col.sched.rebuild_filtered_deck(filtered)
+    seen = {}
+    while (card := next_card(col, filtered)["card"]):
+        seen[col.decks.name(col.get_card(card["cid"]).odid)] = card["autoplay"]
+        suspend(col, card["cid"])
+    assert seen == {"French::Verbs": False, "Spanish": True}
+    col.close()

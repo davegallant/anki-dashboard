@@ -47,6 +47,12 @@ def _seed(path, media, endpoint):
     spoken["tmpls"][0]["qfmt"] = "{{tts en_US:Front}} {{Front}}"
     col.models.update_dict(spoken)
     add("Speech", "hello [sound:x.mp3]", model=spoken)
+    add("Quiet", "quiet [sound:q.mp3]", "back [sound:a.mp3]")
+    quiet, preset = col.decks.by_name("Quiet"), col.decks.add_config("Quiet")
+    preset["autoplay"] = False
+    col.decks.update_config(preset)
+    quiet["conf"] = preset["id"]
+    col.decks.save(quiet)
     (media / "map.svg").write_text(SVG)
     (path / "map.svg").write_text(SVG)
     col._backend.add_image_occlusion_notetype()
@@ -259,6 +265,24 @@ def test_speech_then_sound(page):
     _qa(page).locator(".anki-play").nth(1).click()
     page.wait_for_timeout(300)
     assert page.evaluate("said.length") == 2 and sounds
+
+
+def test_autoplay_off_waits_for_replay(page):
+    sounds = []
+    page.on("request", lambda r: sounds.append(r.url.rsplit("/", 1)[1]) if r.url.endswith(".mp3") else None)
+    _open(page, "Quiet")
+    _shows(page, "quiet")
+    page.wait_for_timeout(300)
+    assert sounds == []
+    with page.expect_request("**/q.mp3"):
+        page.keyboard.press("r")
+    sounds.clear()
+    page.keyboard.press("Space")
+    page.wait_for_selector("#bar .r3")
+    page.wait_for_timeout(300)
+    assert sounds == []
+    with page.expect_request("**/a.mp3"):
+        page.keyboard.press("r")
 
 
 PIXELS = """() => { const c = document.querySelector("canvas"), x = c.getContext("2d");

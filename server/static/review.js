@@ -61,7 +61,7 @@
     frame.hidden = false; doneBox.hidden = true;
     t0 = Date.now();
     await render(cur, cur.question, true, media);
-    play(cur.audio.q);
+    play(cur.autoplay ? cur.audio.q : []);  // nothing to play still stops the last sound
     bar.replaceChildren(button("show", "Show answer", "Space", reveal));
   }
 
@@ -87,7 +87,7 @@
     if (card.typing) html = html.replace("<!--typeans-->", await typedAnswer(card));
     if (cur !== card) return;
     await render(card, html, false, media);
-    play(cur.audio.a);
+    play(cur.autoplay ? cur.audio.a : []);
     bar.replaceChildren(...cur.choices.map((c) => button(`r${c.rating}`, c.name, c.interval, () => answer(c.rating))));
   }
 
