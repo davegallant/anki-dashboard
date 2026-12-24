@@ -3,14 +3,17 @@ the app, click through it in headless Chromium and stitch the screenshots.
 
     uv run --group demo python scripts/demo.py [out.gif]
 
-Needs ffmpeg on PATH and `uv run --group demo playwright install chromium`.
+Needs ffmpeg on PATH and `uv run --group demo playwright install chromium` (or your own
+in ANKI_DASHBOARD_CHROMIUM). The first run downloads the Kaishi 1.5k deck, about 110 MB.
 The seed and the dates shown are fixed, so the GIF only changes when the UI does.
 """
 
 from __future__ import annotations
 
+import hashlib
 import os
 import random
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -19,7 +22,7 @@ import urllib.request
 from datetime import date, datetime
 from pathlib import Path
 
-from anki.collection import Collection
+from anki.collection import Collection, ImportAnkiPackageOptions, ImportAnkiPackageRequest
 from cryptography.fernet import Fernet
 from playwright.sync_api import Page, sync_playwright
 
@@ -28,50 +31,26 @@ sys.path.insert(0, str(ROOT))
 from tests import syncserver  # noqa: E402
 
 USER, PASSWORD = "dev", syncserver.USERS["dev"]
-VIEW = {"width": 960, "height": 600}
+VIEW = {"width": 960, "height": 800}
 
 # The day the GIF pretends it is: Stats and Browse print dates, which would differ on every run.
 DEMO_DAY = date(2026, 4, 15)
 SKIPPED = 24  # days ago without reviews, so the streak starts after it
 
-JAPANESE = "Japanese Words & Idioms"
-JAPANESE_CSS = """.card { font-family: "Noto Sans CJK JP", "Hiragino Sans", sans-serif; font-size: 22px; text-align: center; }
-.word { font-size: 52px; margin: 12px 0; }
-.reading { font-size: 26px; opacity: .7; margin: 12px 0; }"""
+# The Japanese deck is the real Kaishi 1.5k (https://github.com/donkuri/kaishi), downloaded
+# once into .cache and never committed: its cards belong to its authors.
+KAISHI = "Kaishi 1.5k"
+KAISHI_URL = "https://github.com/donkuri/kaishi/releases/download/v2.4.3/Kaishi.1.5k.v2.4.3.apkg"
+KAISHI_SHA256 = "33da6f5a8b5d5cf12ccd79f6279775fc44b1de54159aad189a2e691386fce464"
+# These come up first, in this order; the last one in the dark theme. Full cards, each
+# with a good sentence and a picture, that fit without scrolling.
+KAISHI_NEW = ("酒", "描く", "付き合う", "青い")
+KAISHI_REVIEW = ("猫", "犬", "花", "雨", "空", "山", "本", "魚", "月", "鳥", "写真", "友達", "抱く", "撫でる", "眺める", "黒", "正しい")
 
 # deck -> (due, later, cards). The last `due` + `later` cards are in review, due today
 # or over the next month; the ones before them are new and come up in this order.
-# Cards are (front, back), or (word, reading, meaning) in the Japanese deck.
+# Cards are (front, back).
 DECKS: dict[str, tuple[int, int, list[tuple[str, ...]]]] = {
-    JAPANESE: (0, 15, [
-        ("木漏れ日", "こもれび", "Sunlight filtering through the leaves"),
-        ("積ん読", "つんどく", "Buying books and letting them pile up unread"),
-        ("猫の手も借りたい", "ねこのてもかりたい", "“I’d even borrow a cat’s paws”: swamped with work"),
-        ("口寂しい", "くちさびしい", "“Lonely mouth”: wanting a snack without being hungry"),
-        ("花より団子", "はなよりだんご", "“Dumplings over flowers”: substance over style"),
-        ("猿も木から落ちる", "さるもきからおちる", "“Even monkeys fall from trees”: anyone can slip up"),
-        ("一期一会", "いちごいちえ", "“One time, one meeting”: treasure every encounter"),
-        ("懐かしい", "なつかしい", "Fondly nostalgic; bringing back happy memories"),
-        ("侘び寂び", "わびさび", "Beauty in the imperfect and the passing"),
-        ("わくわく", "", "Excited; thrilled about what’s coming"),
-        ("ぺこぺこ", "", "Starving; or bowing over and over"),
-        # In review from here on.
-        ("猫舌", "ねこじた", "“Cat tongue”: someone who can’t eat or drink things hot"),
-        ("猫に小判", "ねこにこばん", "“Gold coins to a cat”: pearls before swine"),
-        ("猫をかぶる", "ねこをかぶる", "“To wear a cat”: to play sweet and innocent"),
-        ("別腹", "べつばら", "“Separate stomach”: there’s always room for dessert"),
-        ("三日坊主", "みっかぼうず", "“Three-day monk”: someone who gives up quickly"),
-        ("井の中の蛙", "いのなかのかわず", "“A frog in a well”: someone who knows little of the wider world"),
-        ("七転び八起き", "ななころびやおき", "“Fall seven times, get up eight”: never give up"),
-        ("雨降って地固まる", "あめふってじかたまる", "“Rain firms the ground”: hardship makes things stronger"),
-        ("金継ぎ", "きんつぎ", "Mending broken pottery with lacquer and gold"),
-        ("森林浴", "しんりんよく", "“Forest bathing”: unwinding among the trees"),
-        ("渋い", "しぶい", "Astringent; or cool in an understated way"),
-        ("お疲れ様", "おつかれさま", "“You must be tired”: thanks for your hard work"),
-        ("もふもふ", "", "Soft and fluffy"),
-        ("きらきら", "", "Sparkling, twinkling"),
-        ("ごろごろ", "", "Lazing about; also thunder rumbling or a cat purring"),
-    ]),
     "Spanish Vocabulary": (9, 17, [
         ("the dog", "el perro"), ("the house", "la casa"), ("to eat", "comer"), ("water", "el agua"),
         ("the book", "el libro"), ("to speak", "hablar"), ("the city", "la ciudad"), ("happy", "feliz"),
@@ -105,19 +84,40 @@ DECKS: dict[str, tuple[int, int, list[tuple[str, ...]]]] = {
 }
 
 
-def japanese_notetype(col: Collection) -> dict:
-    """Word on the front; reading (unless the word is all kana) and meaning on the back."""
-    nt = col.models.new("Japanese")
-    for name in ("Word", "Reading", "Meaning"):
-        col.models.add_field(nt, col.models.new_field(name))
-    card = col.models.new_template("Card 1")
-    card["qfmt"] = '<div class="word" lang="ja">{{Word}}</div>'
-    card["afmt"] = ('{{FrontSide}}<hr id="answer">{{#Reading}}<div class="reading" lang="ja">{{Reading}}</div>{{/Reading}}'
-                    "<div>{{Meaning}}</div>")
-    col.models.add_template(nt, card)
-    nt["css"] = JAPANESE_CSS
-    col.models.add_dict(nt)
-    return col.models.by_name("Japanese")
+def kaishi_file() -> Path:
+    path = ROOT / ".cache" / f"kaishi-{KAISHI_SHA256[:12]}.apkg"
+    if not path.exists():
+        path.parent.mkdir(exist_ok=True)
+        part = path.with_suffix(".part")
+        with urllib.request.urlopen(KAISHI_URL, timeout=60) as r, part.open("wb") as f:
+            shutil.copyfileobj(r, f)
+        part.replace(path)
+    with path.open("rb") as f:
+        if hashlib.file_digest(f, "sha256").hexdigest() != KAISHI_SHA256:
+            path.unlink()
+            raise RuntimeError("the Kaishi download isn't the expected file")
+    return path
+
+
+def in_review(col: Collection, cid: int, wait: int, rng: random.Random) -> None:
+    """Make the card a review card, due in `wait` days."""
+    card = col.get_card(cid)
+    card.type = card.queue = 2
+    card.ivl, card.factor = max(wait, 3 + int(rng.random() * 40)), 2500
+    card.due = col.sched.today + wait
+    col.update_card(card, skip_undo_entry=True)
+
+
+def add_kaishi(col: Collection, rng: random.Random) -> None:
+    col.import_anki_package(ImportAnkiPackageRequest(
+        package_path=str(kaishi_file()), options=ImportAnkiPackageOptions(with_deck_configs=True)))
+    col.remove_notes(col.find_notes('"Word:Welcome to Kaishi*"'))
+
+    def cards(words: tuple[str, ...]) -> list[int]:
+        return [col.find_cards(f'"deck:{KAISHI}" "Word:{w}"')[0] for w in words]
+    col.sched.reposition_new_cards(cards(KAISHI_NEW), starting_from=0, step_size=1, randomize=False, shift_existing=True)
+    for cid in cards(KAISHI_REVIEW):
+        in_review(col, cid, 1 + int(29 * rng.random() ** 1.4), rng)
 
 
 def seed_reviews(col: Collection, rng: random.Random) -> None:
@@ -138,21 +138,17 @@ def seed(path: Path, endpoint: str) -> date:
     """Upload the demo collection; returns the day Anki says it is."""
     col = Collection(str(path / "seed.anki2"))
     rng = random.Random(1)
-    basic, japanese = col.models.by_name("Basic"), japanese_notetype(col)
+    basic = col.models.by_name("Basic")
+    add_kaishi(col, rng)
     for deck, (due, later, cards) in DECKS.items():
         did = col.decks.id(deck)
         for i, fields in enumerate(cards):
-            note = col.new_note(japanese if deck == JAPANESE else basic)
+            note = col.new_note(basic)
             note.fields = list(fields)
             col.add_note(note, did)
             n = i - (len(cards) - due - later)  # place among the cards in review
             if n >= 0:
-                card = note.cards()[0]
-                card.type = card.queue = 2  # review
-                wait = 0 if n < due else 1 + int(29 * rng.random() ** 1.4)
-                card.ivl, card.factor = max(wait, 3 + int(rng.random() * 40)), 2500
-                card.due = col.sched.today + wait
-                col.update_card(card, skip_undo_entry=True)
+                in_review(col, note.cards()[0].id, 0 if n < due else 1 + int(29 * rng.random() ** 1.4), rng)
     # Fixed card ids: Anki seeds interval fuzz with them, so the buttons read the same every run.
     for n, cid in enumerate(col.db.list("select id from cards order by id")):
         col.db.execute("update cards set id = ? where id = ?", 1_600_000_000_000 + n, cid)
@@ -194,6 +190,8 @@ def record(base: str, frames: Path, today: date) -> list[tuple[Path, float]]:
     shots: list[tuple[Path, float]] = []
 
     def shot(page: Page, seconds: float) -> None:
+        for frame in page.frames:  # the cards' pictures
+            frame.evaluate("Promise.all([...document.images].map((i) => i.decode().catch(() => {})))")
         page.wait_for_timeout(250)  # let the card iframe paint
         f = frames / f"{len(shots):02}.png"
         page.screenshot(path=str(f))
@@ -204,7 +202,8 @@ def record(base: str, frames: Path, today: date) -> list[tuple[Path, float]]:
 
     with sync_playwright() as p:
         # Repainting only part of a tile leaves antialiasing that differs from run to run.
-        browser = p.chromium.launch(args=["--disable-partial-raster"])
+        browser = p.chromium.launch(args=["--disable-partial-raster"],
+                                    executable_path=os.environ.get("ANKI_DASHBOARD_CHROMIUM") or None)
         page = browser.new_page(viewport=VIEW, color_scheme="light")
         page.goto(base + "/login")
         page.fill("input[name=username]", USER)
@@ -215,7 +214,7 @@ def record(base: str, frames: Path, today: date) -> list[tuple[Path, float]]:
         page.wait_for_selector("a.deck")
         shot(page, 2.5)
 
-        page.click("a.deck:has-text('Japanese')")
+        page.click("a.deck:has-text('Kaishi')")
         for _ in range(3):
             page.wait_for_selector("#bar button.show")
             shot(page, 1.2)
@@ -235,7 +234,7 @@ def record(base: str, frames: Path, today: date) -> list[tuple[Path, float]]:
         page.wait_for_url("**/browse?q=*")
         pin_dates(page)
         shot(page, 2)
-        page.click(".cards button:has-text('猫舌')")
+        page.click(".cards button:has-text('猫が大好き')")
         page.wait_for_selector("#preview:not([hidden])")
         page.click("#side")
         page.mouse.move(0, 0)
@@ -257,7 +256,7 @@ def record(base: str, frames: Path, today: date) -> list[tuple[Path, float]]:
         page.wait_for_selector("a.deck")
         page.click(".theme button[value=dark]")
         shot(page, 2)
-        page.click("a.deck:has-text('Japanese')")
+        page.click("a.deck:has-text('Kaishi')")
         page.wait_for_selector("#bar button.show")
         page.keyboard.press("Space")
         page.wait_for_selector("#bar button.r3")
@@ -289,7 +288,7 @@ def main() -> None:
             env = {**os.environ, "ANKI_DASHBOARD_SECRET_KEY": Fernet.generate_key().decode(),
                    "ANKI_DASHBOARD_SYNC_ENDPOINT": endpoint, "ANKI_DASHBOARD_DATA": str(tmp / "data"),
                    "ANKI_DASHBOARD_PORT": str(port), "ANKI_DASHBOARD_VERSION": "demo"}
-            env.pop("ANKI_DASHBOARD_MEDIA_DIR", None)
+            env["ANKI_DASHBOARD_MEDIA_DIR"] = str(tmp / "seed.media")  # Kaishi's pictures, without syncing 100 MB
             app = subprocess.Popen([sys.executable, "-m", "server"], cwd=ROOT, env=env,
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             base = f"http://127.0.0.1:{port}"

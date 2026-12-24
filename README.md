@@ -5,7 +5,10 @@ Sign in with a sync server account to see your decks like Anki's main screen,
 review them with Anki's own scheduler, and manage them. Everything goes
 through the sync server, so desktop Anki and AnkiDroid see the same progress.
 
-![Signing in, reviewing a Japanese deck, Browse, Stats, Settings and the dark theme](docs/demo.gif)
+![Signing in, reviewing the Kaishi 1.5k deck, Browse, Stats, Settings and the dark theme](docs/demo.gif)
+
+The Japanese cards shown are from [Kaishi 1.5k](https://github.com/donkuri/kaishi), with
+illustrations by [Irasutoya](https://www.irasutoya.com/).
 
 - **Decks:** every deck with cards, with Anki's New / Learn / Due counts,
   and how much you studied today.
@@ -115,7 +118,7 @@ Needs [uv](https://docs.astral.sh/uv/) and [just](https://just.systems).
 just dev    # local sync server + app on http://localhost:8000; sign in as dev / pw
 just test   # uv run pytest
 just test-browser  # the pages in headless Chromium
-just demo   # re-record docs/demo.gif from seeded decks (needs ffmpeg)
+just demo   # re-record docs/demo.gif from demo decks (needs ffmpeg; downloads Kaishi 1.5k)
 ```
 
 `just dev` takes `ANKI_DASHBOARD_DEV_USERS` (space-separated `user:password`

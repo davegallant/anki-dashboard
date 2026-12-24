@@ -29,6 +29,11 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-color-emoji fonts-noto-cjk
       - run: uv sync --frozen --group demo
       - run: uv run playwright install --with-deps chromium
+      - uses: actions/cache@v4
+        with:
+          path: .cache
+          key: kaishi-${{ hashFiles('scripts/demo.py') }}
+          restore-keys: kaishi-
       - run: uv run python scripts/demo.py docs/demo.gif
       - name: Commit if changed
         run: |
