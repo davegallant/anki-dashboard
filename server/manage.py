@@ -1,4 +1,4 @@
-"""Deck management for the Settings page: daily limits, hiding, deleting."""
+"""Deck management for the Settings page: hiding, deleting, and today's extra new cards."""
 
 from __future__ import annotations
 
@@ -39,18 +39,6 @@ def _deck(col: Collection, did: int) -> dict:
     return deck
 
 
-def set_limit(col: Collection, did: int, value: str) -> None:
-    """Anki's "This deck" new card limit; empty goes back to the preset.
-    Clears a "Today only" limit so the new number counts from now."""
-    deck = _deck(col, did)
-    value = value.strip()
-    if value and not (value.isdigit() and int(value) <= 9999):
-        raise ValueError("Enter a number from 0 to 9999.")
-    deck["newLimit"] = int(value) if value else None
-    deck["newLimitToday"] = None
-    col.decks.save(deck)
-
-
 def more_today(col: Collection, did: int, extra: int = 10) -> int:
     """Raise today's new card limit by extra (Anki's "Today only" limit)."""
     deck = _deck(col, did)
@@ -58,52 +46,6 @@ def more_today(col: Collection, did: int, extra: int = 10) -> int:
     deck["newLimitToday"] = {"limit": limit, "today": col.sched.today}
     col.decks.save(deck)
     return limit
-
-
-def order_choices(col: Collection) -> tuple[list[str], list[str]]:
-    """Anki's names for the new card gather and sort orders; the index is the stored value."""
-    tr = col.tr
-    return ([tr.deck_config_new_gather_priority_deck(),
-             tr.deck_config_new_gather_priority_position_lowest_first(),
-             tr.deck_config_new_gather_priority_position_highest_first(),
-             tr.deck_config_new_gather_priority_random_notes(),
-             tr.deck_config_new_gather_priority_random_cards(),
-             tr.deck_config_new_gather_priority_deck_then_random_notes()],
-            [tr.deck_config_sort_order_template_then_gather(),
-             tr.deck_config_sort_order_gather(),
-             tr.deck_config_sort_order_card_template_then_random(),
-             tr.deck_config_sort_order_random_note_then_template(),
-             tr.deck_config_sort_order_random()])
-
-
-def order_presets(col: Collection) -> list[dict]:
-    """Each options preset in use, with its new card order and its decks. A
-    subdeck is left out when a deck above it is listed for the same preset."""
-    from .decks import other_decks
-    out: dict[int, dict] = {}
-    for d in other_decks(col, include_hidden=True):
-        deck = col.decks.get(d["id"])
-        if deck["dyn"]:  # filtered decks have no preset
-            continue
-        conf = col.decks.config_dict_for_deck_id(d["id"])
-        preset = out.setdefault(conf["id"], {
-            "id": conf["id"], "name": conf["name"], "decks": [],
-            "gather": conf.get("newGatherPriority", 0), "sort": conf.get("newSortOrder", 0)})
-        if not any(deck["name"].startswith(f"{above}::") for above in preset["decks"]):
-            preset["decks"].append(deck["name"])
-    return list(out.values())
-
-
-def set_new_order(col: Collection, preset: int, gather: str, sort: str) -> None:
-    """Save the preset's new card gather and sort order, as in Anki's deck options."""
-    gathers, sorts = order_choices(col)
-    if gather not in map(str, range(len(gathers))) or sort not in map(str, range(len(sorts))):
-        raise ValueError("Pick an order from the list.")
-    conf = next((c for c in col.decks.all_config() if c["id"] == preset), None)
-    if conf is None:
-        raise ValueError("Those deck options are gone.")
-    conf["newGatherPriority"], conf["newSortOrder"] = int(gather), int(sort)
-    col.decks.update_config(conf)
 
 
 def delete_deck(col: Collection, did: int) -> None:
@@ -180,23 +122,18 @@ PAGE = """<style>
 .settings h2 {{ font-size: 15px; color: var(--sh-mute); margin: 24px 0 8px; font-weight: normal; }}
 .settings .row {{ display: flex; align-items: center; gap: 10px; background: var(--sh-card); border: 2px solid var(--sh-line);
   border-radius: 14px; padding: 10px 14px; margin: 6px 0; flex-wrap: wrap; }}
-.settings .row .name {{ flex: 1; }} .settings .row.hidden .name {{ color: var(--sh-mute); }}
+.settings .row .name {{ flex: 1; }} @media (max-width: 480px) {{ .settings .row .name {{ flex-basis: 100%; }} }} .settings .row.hidden .name {{ color: var(--sh-mute); }}
 .settings .row small {{ color: var(--sh-mute); }}
 .settings form {{ margin: 0; display: inline; }}
 .settings button {{ font: inherit; font-size: 15px; border: 0; border-radius: 14px; padding: 8px 14px; cursor: pointer;
   background: var(--sh-tab); color: var(--sh-ink); }}
+.settings .row .tab {{ font-size: 15px; padding: 8px 14px; color: var(--sh-ink); }}
 .settings button:disabled {{ opacity: .5; cursor: default; }}
 .settings button.add {{ background: var(--sh-accent); color: #fff; }} .settings button.danger {{ background: var(--sh-bad); color: #fff; }}
 .settings input[type=file]::file-selector-button {{ font: inherit; font-size: 15px; border: 0; border-radius: 10px; padding: 4px 12px;
   margin-right: 10px; cursor: pointer; background: var(--sh-tab); color: var(--sh-ink); }}
-.settings .lim {{ display: inline-flex; gap: 6px; align-items: center; color: var(--sh-mute); font-size: 15px; }}
 .settings input {{ font: inherit; font-size: 15px; padding: 7px 10px; border: 2px solid var(--sh-line); border-radius: 14px;
   width: 9em; background: var(--sh-bg); color: var(--sh-ink); }}
-.settings .lim input {{ width: 4.5em; }}
-.settings .order {{ display: flex; flex-wrap: wrap; gap: 10px; align-items: end; width: 100%; }}
-.settings .order label {{ flex: 1 1 200px; min-width: 0; color: var(--sh-mute); font-size: 15px; }}
-.settings select {{ display: block; width: 100%; margin-top: 4px; font: inherit; font-size: 15px; padding: 7px 10px;
-  border: 2px solid var(--sh-line); border-radius: 14px; background: var(--sh-bg); color: var(--sh-ink); }}
 .settings .msg {{ background: #e3f6ec; color: #1d5e3f; padding: 10px 14px; border-radius: 14px; }}
 .settings .err {{ background: #fde3e6; color: #8a1f2d; padding: 10px 14px; border-radius: 14px; }}
 :root.dark .settings .msg {{ background: #1f4434; color: #b8f0d4; }} :root.dark .settings .err {{ background: #4a2328; color: #ffc9cf; }}
@@ -205,7 +142,7 @@ PAGE = """<style>
 <main class="settings"><h1>⚙️ Settings</h1>{notice}{importer}
 <h2>Decks</h2>{others}
 <p class="note">Hiding only changes this web app. Deleting a deck erases its cards and
-progress on every device.</p>{orders}
+progress on every device.</p>
 </main>"""
 
 
@@ -221,53 +158,16 @@ def _button(action: str, field: str, value, label: str, cls: str = "") -> str:
             f'<input type="hidden" name="{field}" value="{value}"><button class="{cls}">{label}</button></form>')
 
 
-def _limit_controls(col: Collection, did: int, label: str) -> str:
-    current = new_limit(col, did)
-    return (f'<form method="post" action="/settings" class="lim"><input type="hidden" name="action" value="limit">'
-            f'<input type="hidden" name="did" value="{did}"><label>{label} '
-            # Save waits for a change, then turns primary like Add.
-            f'<input name="limit" inputmode="numeric" pattern="[0-9]*" value="{current}" '
-            "oninput=\"const b = this.form.querySelector('button'), c = this.value !== this.defaultValue; "
-            "b.disabled = !c; b.classList.toggle('add', c)\"></label>"
-            f'<button disabled>Save</button></form>')
-
-
-def _order_section(col: Collection) -> str:
-    import html as h
-    presets = order_presets(col)
-    if not presets:
-        return ""
-    gathers, sorts = order_choices(col)
-
-    def select(name: str, label: str, names: list[str], current: int) -> str:
-        options = "".join(f'<option value="{i}"{" selected" if i == current else ""}>{h.escape(n)}</option>'
-                          for i, n in enumerate(names))
-        return f'<label>{label}<select name="{name}" autocomplete="off">{options}</select></label>'
-    rows = "".join(
-        f'<div class="row"><span class="name">{h.escape(", ".join(p["decks"]))}<br>'
-        f'<small>Options preset: {h.escape(p["name"])}</small></span>'
-        '<form method="post" action="/settings" class="order" '
-        "onchange=\"const b = this.querySelector('button'), "
-        "c = [...this.querySelectorAll('option')].some((o) => o.selected !== o.defaultSelected); "
-        "b.disabled = !c; b.classList.toggle('add', c)\">"
-        f'<input type="hidden" name="action" value="order"><input type="hidden" name="preset" value="{p["id"]}">'
-        f'{select("gather", "Gather order", gathers, p["gather"])}{select("sort", "Sort order", sorts, p["sort"])}'
-        '<button disabled>Save</button></form></div>' for p in presets)
-    return (f'<h2>New card order</h2>{rows}<p class="note">Gather order picks which new cards you get; sort order '
-            'is how they are then shown. For a deck numbered across its subdecks, such as WaniKani by level, use '
-            f'“{h.escape(gathers[1])}” and “{h.escape(sorts[1])}”, and study from the parent deck. '
-            'Decks that share an options preset change together, on every device.</p>')
-
-
 def manage_page(col: Collection, msg: str = "", error: str = "") -> str:
     import html as h
     from .decks import other_decks
     others = []
     for d in other_decks(col, include_hidden=True):
         toggle = _button("show" if d["hidden"] else "hide", "did", d["id"], "Show" if d["hidden"] else "Hide")
+        options = "" if col.decks.is_filtered(d["id"]) else f'<a class="tab" href="/settings/deck/{d["id"]}">Options</a>'
         others.append(f'<div class="row{" hidden" if d["hidden"] else ""}" style="margin-left:{d["depth"] * 20}px">'
-                      f'<span class="name">{h.escape(d["name"])}</span>{_limit_controls(col, d["id"], "New / day")}{toggle}'
+                      f'<span class="name">{h.escape(d["name"])}</span>{options}{toggle}'
                       f'{_erase_form("delete", "did", d["id"], d["name"])}</div>')
     notice = (f'<p class="err">{h.escape(error)}</p>' if error else "") + (f'<p class="msg">{h.escape(msg)}</p>' if msg else "")
-    return PAGE.format(notice=notice, importer=IMPORT_SECTION, orders=_order_section(col),
+    return PAGE.format(notice=notice, importer=IMPORT_SECTION,
                        others="".join(others) or '<p class="note">No decks yet.</p>')

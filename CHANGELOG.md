@@ -11,10 +11,16 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- Settings has "New card order": Anki's gather and sort order for each options
-  preset. Decks numbered across their subdecks, such as WaniKani by level, can
-  now be studied in that order from the parent deck.
+- Each deck in Settings has Options, laid out like desktop Anki's and saved the
+  same way: daily limits (preset, this deck or today only), learning steps,
+  lapses, display order, FSRS and burying, and which preset the deck uses.
+  Decks numbered across their subdecks, such as WaniKani by level, can now be
+  studied in that order from the parent deck.
 - The deck list shows Anki's "Studied … cards in … today" line.
+
+### Changed
+
+- "New / day" moved from Settings to a deck's Options.
 
 ## [0.3.1] - 2026-12-23
 

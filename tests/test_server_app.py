@@ -415,34 +415,29 @@ def test_deck_list_and_limits(settings, sync_server, tmp_path):
     c = TestClient(create_app(settings))
     r = c.post("/login", data={"username": "dev", "password": "pw"})
     did = int(r.text.split("/study/deck/")[1].split('"')[0])
-    page = c.get("/settings").text
-    assert "New / day" in page and "+10 today" not in page
-    assert "<button disabled>Save</button>" in page and "classList.toggle('add', c)" in page  # lights up on a change
-    r = c.post("/settings", data={"action": "limit", "did": str(did), "limit": "0"}, follow_redirects=False)
-    assert r.headers["location"] == "/settings?msg=Saved."
+    assert f'href="/settings/deck/{did}">Options</a>' in c.get("/settings").text
+    url = f"/settings/deck/{did}"
+    assert "Daily Limits" in c.get(url).text
+    form = {"new_tab": "deck", "new_deck": "0", "review_tab": "preset"}
+    r = c.post(url, data=form, follow_redirects=False)
+    assert r.headers["location"] == f"{url}?msg=Saved."
     assert c.get(f"/api/decks/{did}/next").json()["more"] is True
     assert c.post("/api/decks/more", json={"did": did}).json() == {"limit": 10}
     assert c.get(f"/api/decks/{did}/next").json()["card"] is not None
-    r = c.post("/settings", data={"action": "limit", "did": str(did), "limit": "lots"})
-    assert r.status_code == 400 and "Enter a number from 0 to 9999." in r.text
+    r = c.post(url, data={**form, "new_deck": "lots"})
+    assert r.status_code == 400 and "Enter a whole number from 0 to 9999." in r.text
+    assert c.get("/settings/deck/424242").status_code == 404 and c.post("/settings/deck/424242", data=form).status_code == 404
+    assert c.get(url + "?preset=424242").status_code == 404
+    assert TestClient(create_app(settings)).get(url, follow_redirects=False).headers["location"] == "/login"
     assert c.post("/api/decks/more", json={"did": 424242}).status_code == 404
 
 
-def test_new_card_order_and_studied_today(settings, sync_server, tmp_path):
+def test_studied_today(settings, sync_server, tmp_path):
     _upload(settings, tmp_path, _french)
     c = TestClient(create_app(settings))
     r = c.post("/login", data={"username": "dev", "password": "pw"})
     did = int(r.text.split("/study/deck/")[1].split('"')[0])
     assert 'class="studied">Studied 0 cards' in r.text
-    page = c.get("/settings").text
-    assert "New card order" in page and '<option value="0" selected>Deck</option>' in page
-    preset = page.split('name="preset" value="')[1].split('"')[0]
-    order = {"action": "order", "preset": preset, "gather": "1", "sort": "1"}
-    r = c.post("/settings", data=order, follow_redirects=False)
-    assert r.headers["location"] == "/settings?msg=Saved."
-    assert '<option value="1" selected>Ascending position</option>' in c.get("/settings").text
-    for bad in ({"gather": "9"}, {"preset": "x"}, {"preset": "424242"}):
-        assert c.post("/settings", data={**order, **bad}).status_code == 400
     cid = c.get(f"/api/decks/{did}/next").json()["card"]["cid"]
     assert c.post("/api/decks/answer", json={"cid": cid, "rating": 3, "ms": 2000}).status_code == 200
     assert "Studied 1 card in 2 seconds today" in c.get("/").text

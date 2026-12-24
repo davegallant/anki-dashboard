@@ -32,7 +32,8 @@ from .decks import (answer, bury, compare_typed, deck_list_html, next_card, othe
                     studied_today, suspend, undo)
 from .importdeck import (Busy, DeckImportError, Jobs, add_deck, check_url, clear_temp, receive,
                          temp_path, validate)
-from .manage import delete_deck, manage_page, more_today, set_hidden, set_limit, set_new_order
+from .manage import delete_deck, manage_page, more_today, set_hidden
+from .options import options_page, save as save_options
 from .stats import stats_page
 from .sync import SyncConflict, login, sync
 
@@ -352,20 +353,6 @@ def create_app(settings: Settings) -> Starlette:
                 if action in ("hide", "show") and did:
                     set_hidden(col, did, action == "hide")
                     done = "Hidden." if action == "hide" else "Shown again."
-                elif action == "limit" and did:
-                    try:
-                        set_limit(col, did, str(form.get("limit", "")))
-                        done = "Saved."
-                    except ValueError as e:
-                        return 400, manage_page(col, error=str(e))
-                elif action == "order":
-                    try:
-                        preset = str(form.get("preset", ""))
-                        set_new_order(col, int(preset) if preset.isdecimal() else 0,
-                                      str(form.get("gather", "")), str(form.get("sort", "")))
-                        done = "Saved."
-                    except ValueError as e:
-                        return 400, manage_page(col, error=str(e))
                 elif action == "delete" and did:
                     try:
                         delete_deck(col, did)
@@ -384,6 +371,39 @@ def create_app(settings: Settings) -> Starlette:
             from urllib.parse import quote
             return RedirectResponse(f"/settings?msg={quote(out)}" if out else "/settings", status_code=303)
         return HTMLResponse(settings_html(user, out), status_code=status)
+
+    async def deck_options(request: Request):
+        user = signed_in(request)
+        if not user:
+            return RedirectResponse("/login", status_code=302)
+        did = request.path_params["did"]
+        form = dict(await request.form()) if request.method == "POST" else None
+        args = request.query_params
+
+        def run():
+            with store.open_col(user) as col:
+                if form is None:
+                    preset = args.get("preset", "")
+                    try:
+                        return 200, options_page(col, did, int(preset) if preset.isdecimal() else None, msg=args.get("msg", "")[:200])
+                    except ValueError as e:
+                        return 404, manage_page(col, error=str(e))
+                try:
+                    save_options(col, did, form)
+                except ValueError as e:
+                    try:
+                        return 400, options_page(col, did, error=str(e))
+                    except ValueError:  # the deck itself is gone
+                        return 404, manage_page(col, error=str(e))
+            try:
+                sync(store, settings, user)
+            except Exception:  # offline or conflict: the change syncs later
+                log.exception("sync after deck options failed for %s", user)
+            return 303, ""
+        status, out = await run_in_threadpool(run)
+        if status == 303:
+            return RedirectResponse(f"/settings/deck/{did}?msg=Saved.", status_code=303)
+        return HTMLResponse(inner_page(user, "Deck options", out), status_code=status)
 
     jobs = Jobs()
     clear_temp(settings)
@@ -450,6 +470,7 @@ def create_app(settings: Settings) -> Starlette:
             Route("/stats", stats),
             Route("/browse", browse),
             Route("/settings", settings_page, methods=["GET", "POST"]),
+            Route("/settings/deck/{did:int}", deck_options, methods=["GET", "POST"]),
             Route("/settings/import", deck_import, methods=["GET", "POST"]),
             Route("/decks", lambda r: RedirectResponse("/settings", status_code=301)),  # its old address
             Route("/study/deck/{did:int}", study_deck),

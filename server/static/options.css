@@ -1,0 +1,38 @@
+.options { max-width: 680px; margin: 0 auto; padding: 4px 16px 40px; font-size: 16px; }
+.options h1 { font-size: 22px; margin: 8px 0; }
+.options .bar { position: sticky; top: 0; z-index: 1; display: flex; gap: 10px; padding: 8px 0; background: var(--sh-bg); }
+.options .bar select { flex: 1; min-width: 0; }
+.options section { background: var(--sh-card); border: 2px solid var(--sh-line); border-radius: 14px; padding: 12px 16px; margin: 14px 0; }
+.options h2 { display: flex; justify-content: space-between; align-items: center; font-size: 18px; margin: 0 0 6px;
+  padding-bottom: 8px; border-bottom: 1px solid var(--sh-line); }
+.options h2 a { font-size: 14px; width: 22px; line-height: 22px; border-radius: 50%; text-align: center; text-decoration: none;
+  background: var(--sh-tab); color: var(--sh-tabink); }
+.options .opt { display: flex; align-items: center; justify-content: space-between; gap: 6px 16px; padding: 7px 0; }
+.options .opt > span:first-child { flex: 1 1 0; min-width: 0; }
+.options .opt i { font-style: normal; font-size: 13px; }
+.options .opt > select, .options .opt > input:not(.switch), .options .tabbed { flex: 0 0 52%; width: 52%; }
+.options input:not(.switch):not([type=radio]), .options select { font: inherit; font-size: 16px; box-sizing: border-box; padding: 7px 10px;
+  border: 2px solid var(--sh-line); border-radius: 14px; background: var(--sh-bg); color: var(--sh-ink); }
+.options .tabbed input[type=number] { width: 100%; }
+.options .tabs { display: flex; justify-content: space-between; gap: 6px; font-size: 14px; margin-bottom: 5px; }
+.options .tabs label { cursor: pointer; }
+.options .tabs input { position: absolute; opacity: 0; }
+.options .tabs span { display: block; padding: 2px 4px 3px; color: var(--sh-mute); border-bottom: 3px solid transparent; }
+.options .tabs input:checked + span { color: var(--sh-ink); border-color: var(--sh-accent); }
+.options .tabs input:focus-visible + span { outline: 2px solid var(--sh-accent); border-radius: 4px; }
+.options .switch { appearance: none; flex: none; width: 44px; height: 26px; margin: 0; border-radius: 13px; background: var(--sh-line);
+  position: relative; cursor: pointer; transition: background .12s; }
+.options .switch::before { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.3); transition: transform .12s; }
+.options .switch:checked { background: var(--sh-accent); }
+.options .switch:checked::before { transform: translateX(18px); }
+.options .switch:focus-visible { outline: 2px solid var(--sh-accent); outline-offset: 2px; }
+.options [hidden] { display: none !important; }
+.options .note { color: var(--sh-mute); font-size: 14px; }
+.options .msg, .options .err { padding: 10px 14px; border-radius: 14px; }
+.options .msg { background: #e3f6ec; color: #1d5e3f; } .options .err { background: #fde3e6; color: #8a1f2d; }
+:root.dark .options .msg { background: #1f4434; color: #b8f0d4; } :root.dark .options .err { background: #4a2328; color: #ffc9cf; }
+@media (max-width: 480px) {
+  .options .opt:not(:has(> .switch)) { flex-direction: column; align-items: stretch; }
+  .options .opt:not(:has(> .switch)) > :is(span, select, input):nth-child(n) { flex: none; width: 100%; }
+}

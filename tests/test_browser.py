@@ -303,3 +303,29 @@ def test_stats_filters_and_phone_layout(page):
     page.wait_for_url("**range=year")
     page.hover(".bars i:nth-child(1)")
     pw.expect(page.locator("#tip")).to_be_visible()
+
+
+def test_deck_options(page):
+    page.goto("/settings")
+    page.locator(".row", has_text="Errors").get_by_role("link", name="Options").click()
+    save = page.get_by_role("button", name="Save")
+    assert save.is_disabled()
+    # Only the open tab's box shows, and only the open scheduler's fields.
+    assert page.locator("[name=new_preset]").is_visible() and not page.locator("[name=new_deck]").is_visible()
+    page.get_by_text("This deck", exact=True).first.click()
+    page.fill("[name=new_deck]", "2")
+    assert page.locator("[name=graduating_interval_good]").is_visible()
+    page.check("[name=fsrs]")
+    assert not page.locator("[name=graduating_interval_good]").is_visible()
+    page.select_option("select[name=review_order]:visible", label="Ascending retrievability")
+    page.select_option("[name=new_card_sort_order]", label="Random")
+    page.select_option("[name=new_card_gather_priority]", label="Random cards")  # already random: falls back
+    assert page.locator("[name=new_card_sort_order]").input_value() == "0"
+    page.select_option("[name=new_card_gather_priority]", label="Deck")
+    save.click()
+    page.wait_for_selector(".msg")
+    assert page.locator("[name=new_deck]").input_value() == "2" and page.locator("[name=fsrs]").is_checked()
+    assert page.locator("select[name=review_order]:visible").input_value() == "7" and save.is_disabled()
+    page.uncheck("[name=fsrs]")  # the other tests expect Anki's defaults
+    save.click()
+    page.wait_for_function("!document.querySelector('[name=fsrs]').checked && document.querySelector('.msg')")
