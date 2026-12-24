@@ -168,7 +168,7 @@ def test_text_to_speech_and_sounds_keep_their_order(tmp_path):
 def test_next_card_empty_deck(tmp_path):
     col = Collection(str(tmp_path / "e.anki2"))
     did = col.decks.id("Empty")
-    assert next_card(col, did) == {"counts": {"new": 0, "learn": 0, "review": 0}, "card": None, "more": False, "undo": False}
+    assert next_card(col, did) == {"counts": {"new": 0, "learn": 0, "review": 0}, "card": None, "more": False, "undo": False, "custom": True}
     col.close()
 
 

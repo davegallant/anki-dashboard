@@ -52,6 +52,9 @@ def _seed(path, media, endpoint):
         add("Siblings", f"front{i}", f"reverse{i}", pairs)
         add("Later", f"later{i}")
     add("Info <b>bold</b>", "info0")
+    for i, tag in enumerate(("<i>odd</i>", "plain")):
+        add("Extra", f"extra{i}")
+        col.tags.bulk_add(col.find_notes(f"front:extra{i}"), tag)
     add("Typing", "typing", "word", col.models.by_name("Basic (type in the answer)"))
     add("Quiet", "quiet [sound:q.mp3]", "back [sound:a.mp3]")
     quiet, preset = col.decks.by_name("Quiet"), col.decks.add_config("Quiet")
@@ -303,6 +306,42 @@ def test_card_info(page):
     _menu(page, "info")
     pw.expect(info).to_contain_text("Something went wrong. Try again.")
     pw.expect(info.locator("tbody tr")).to_have_count(0)
+
+
+def test_custom_study(page):
+    page.set_viewport_size({"width": 390, "height": 700})
+    _open(page, "Extra")
+    for i in range(2):
+        _shows(page, f"extra{i}")
+        _answer(page)
+    box = page.locator("#studybox")
+    page.click("#custom")
+    pw.expect(box).to_be_visible()
+    size = box.bounding_box()
+    assert size["x"] >= 0 and size["x"] + size["width"] <= 390 and size["y"] + size["height"] <= 700
+    amount, tags = box.locator("[name=amount]"), box.locator("#studytags")
+    pw.expect(amount).to_have_value("1")
+    pw.expect(tags).to_be_hidden()
+    start = box.get_by_role("button", name="Start")
+    start.click()
+    pw.expect(box.locator(".err")).to_have_text("No cards matched the criteria you provided.")
+    box.get_by_label("Cram").check()
+    pw.expect(box.locator(".err")).to_have_text("")
+    pw.expect(amount).to_have_value("100")
+    pw.expect(tags.locator("label")).to_have_text(["<i>odd</i>", "plain"])  # as text, not markup
+    box.get_by_label("Forgotten").check()
+    pw.expect(amount).to_have_value("1")
+    pw.expect(tags).to_be_hidden()
+    box.get_by_label("Cram").check()
+    tags.get_by_label("plain").check()
+    start.click()
+    page.wait_for_selector("h1:has-text('Custom Study Session')")
+    _shows(page, "extra1")
+    _answer(page)
+    pw.expect(page.locator("#done")).to_be_visible()
+    pw.expect(page.locator("#custom")).to_be_hidden()
+    page.goto("/")
+    pw.expect(page.locator("a.deck", has_text="Custom Study Session")).to_have_count(0)
 
 
 def test_a_failed_set_due_date_keeps_the_dialog(page):

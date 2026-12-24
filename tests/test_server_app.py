@@ -203,6 +203,26 @@ def test_card_info(settings, sync_server, tmp_path):
     assert c.get("/api/cards/1/info").status_code == 404
 
 
+def test_custom_study(settings, sync_server, tmp_path):
+    _upload(settings, tmp_path, _french)
+    c = TestClient(create_app(settings))
+    assert c.get("/api/decks/1/study").status_code == c.post("/api/decks/1/study", json={}).status_code == 401
+    r = c.post("/login", data={"username": "dev", "password": "pw"})
+    did = int(r.text.split("/study/deck/")[1].split('"')[0])
+    url, good = f"/api/decks/{did}/study", {"kind": "cram", "amount": 100, "tags": []}
+    assert c.get(url).json() == {"tags": []}
+    for bad in ({"kind": 1}, {"amount": "5"}, {"amount": True}, {"amount": 1.5}, {"tags": "verb"}, {"tags": [1]}, {"tags": None}):
+        assert c.post(url, json={**good, **bad}).status_code == 400, bad
+    r = c.post(url, json={**good, "amount": 0})
+    assert r.status_code == 400 and r.json() == {"error": "Enter a number from 1 to 9999."}
+    r = c.post(url, json={**good, "tags": ["nope"]})
+    assert r.status_code == 400 and r.json() == {"error": "No cards matched the criteria you provided."}
+    assert c.get("/api/decks/5/study").status_code == c.post("/api/decks/5/study", json=good).status_code == 404
+    session = c.post(url, json=good).json()["did"]
+    assert "Custom Study Session" in c.get(f"/study/deck/{session}").text
+    assert c.get(f"/api/decks/{session}/next").json()["card"]
+
+
 def test_media_gets_csp(settings, sync_server, tmp_path):
     import dataclasses
     media = tmp_path / "media"

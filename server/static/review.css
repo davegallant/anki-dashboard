@@ -29,6 +29,11 @@ dialog label { display: flex; flex-wrap: wrap; align-items: center; justify-cont
 dialog input:not([type=radio], [type=checkbox]) { font: inherit; width: 110px; box-sizing: border-box; padding: 8px 10px;
   border: 2px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); }
 dialog .note { color: var(--soft); font-size: 14px; } dialog .err { color: var(--sh-bad); } dialog .err:empty { display: none; }
+dialog :is(.kinds, #studytags) label { justify-content: flex-start; flex-wrap: nowrap; padding: 6px 0; overflow-wrap: anywhere; }
+dialog .kinds { margin-bottom: 10px; }
+#studytags { margin: 0; padding: 4px 12px; border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+#studytags > div { max-height: 170px; overflow-y: auto; }
+#studytags[hidden] { display: none; }
 #infobox { width: 560px; }
 #infobox dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0 0 16px; }
 #infobox dt { color: var(--soft); } #infobox dd { margin: 0; text-align: right; overflow-wrap: anywhere; }

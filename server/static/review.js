@@ -60,6 +60,7 @@
     if (!cur) {
       frame.hidden = true; doneBox.hidden = false; bar.replaceChildren();
       el("more").hidden = !r.more;
+      el("custom").hidden = !r.custom;
       return;
     }
     frame.hidden = false; doneBox.hidden = true;
@@ -208,6 +209,43 @@
   }
   onSubmit(el("duebox"), (f) => reschedule(el("duebox"), { action: "due", days: f.days.value }));
   onSubmit(el("resetbox"), () => reschedule(el("resetbox"), { action: "reset" }));
+
+  // Custom study: each kind's amount, and what it does to the schedule.
+  const STUDY = {
+    ahead: { label: "Days ahead", value: 1, max: 365, note: "Cards due soon, reviewed early. Answers reschedule them." },
+    forgot: { label: "Answered Again in the last days", value: 1, max: 30, note: "Answers don't change when cards are next due." },
+    cram: { label: "Cards at most", value: 100, max: 9999, note: "Any cards, in random order. Answers don't change when they are next due." },
+  };
+  const study = el("studybox").querySelector("form").elements;
+  let studyTags = [];
+  function showKind() {
+    const kind = STUDY[study.kind.value];
+    el("amountlabel").textContent = kind.label;
+    el("studynote").textContent = kind.note;
+    Object.assign(study.amount, { min: 1, max: kind.max, value: kind.value });
+    el("studytags").hidden = study.kind.value !== "cram" || !studyTags.length;
+    el("studybox").querySelector(".err").textContent = "";
+  }
+  for (const radio of study.kind) radio.addEventListener("change", showKind);
+  el("custom").addEventListener("click", async () => {
+    el("custom").disabled = true;
+    try { studyTags = (await api(`/api/decks/${DID}/study`)).tags; } catch (e) { console.error(e); studyTags = []; }
+    finally { el("custom").disabled = false; }
+    el("studytags").querySelector("div").replaceChildren(...studyTags.map((tag) => {
+      const label = document.createElement("label"), check = document.createElement("input");
+      check.type = "checkbox"; check.value = tag;
+      label.append(check, tag);
+      return label;
+    }));
+    openDialog(el("studybox"));
+    showKind();
+  });
+  onSubmit(el("studybox"), async () => {
+    const kind = study.kind.value;
+    const tags = kind === "cram" ? [...el("studytags").querySelectorAll(":checked")].map((c) => c.value) : [];
+    const { did } = await api(`/api/decks/${DID}/study`, { kind, amount: Number(study.amount.value), tags });
+    location.href = `/study/deck/${did}`;
+  });
 
   async function showInfo() {
     closeMenu();

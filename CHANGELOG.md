@@ -9,6 +9,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Custom study once a deck is done for the day: review ahead, go over forgotten
+  cards, or cram, optionally by tag. It uses Anki's own Custom Study Session deck.
 - Card info while reviewing, in the ⋯ menu or with I: the card's dates, interval,
   ease or FSRS memory, and its review history.
 - More in the review page's ⋯ menu: mark the note (`*`), bury (`=`) or suspend

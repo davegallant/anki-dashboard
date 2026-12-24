@@ -29,6 +29,7 @@ from .remind import loop as remind_loop
 from .settings import Settings
 from .theme import HEAD as THEME_HEAD, TOGGLE
 from .cardinfo import card_info
+from .customstudy import start as start_study, study_tags
 from .decks import (answer, bury, bury_note, compare_typed, deck_list_html, next_card, other_decks, reset, set_due,
                     set_flag, set_marked, studied_today, suspend, suspend_note, undo)
 from .importdeck import (Busy, DeckImportError, Jobs, add_deck, check_url, clear_temp, receive,
@@ -316,6 +317,22 @@ def create_app(settings: Settings) -> Starlette:
         except ValueError as e:
             return JSONResponse({"error": str(e)}, status_code=404)
 
+    def api_deck_study(col, body, request):
+        """Custom study: the deck's tags to choose from, or start a session."""
+        did = request.path_params["did"]
+        if not col.decks.get(did, default=False):
+            return JSONResponse({"error": "That deck is gone."}, status_code=404)
+        if request.method == "GET":
+            return {"tags": study_tags(col, did)}
+        kind, amount, tags = body.get("kind"), body.get("amount"), body.get("tags")
+        if (not isinstance(kind, str) or type(amount) is not int or not isinstance(tags, list)
+                or not all(isinstance(t, str) for t in tags)):
+            return JSONResponse({"error": "bad custom study"}, status_code=400)
+        try:
+            return {"did": start_study(col, did, kind, amount, tags)}
+        except ValueError as e:
+            return JSONResponse({"error": str(e)}, status_code=400)
+
     def inner_page(user: str, title: str, body: str) -> str:
         return SHELL.format(lang="en", title=f"Anki Dashboard · {title}", banner=NAV.format(back=BACK, user=html.escape(user)),
                             body=body, shim="", footer=footer)
@@ -490,6 +507,7 @@ def create_app(settings: Settings) -> Starlette:
             Route("/decks", lambda r: RedirectResponse("/settings", status_code=301)),  # its old address
             Route("/study/deck/{did:int}", study_deck),
             Route("/api/decks/{did:int}/next", api(api_deck_next)),
+            Route("/api/decks/{did:int}/study", api(api_deck_study), methods=["GET", "POST"]),
             Route("/api/decks/answer", api(api_deck_answer), methods=["POST"]),
             Route("/api/cards/{cid:int}", api(api_card)),
             Route("/api/cards/{cid:int}/info", api(api_card_info)),

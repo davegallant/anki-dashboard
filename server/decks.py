@@ -249,7 +249,8 @@ def next_card(col: Collection, did: int) -> dict:
         # New cards left that today's limit held back: the done screen offers more.
         held = q.new_count == 0 and bool(col.db.scalar(
             f"select 1 from cards where queue = 0 and did in {ids2str(col.decks.deck_and_child_ids(did))} limit 1"))
-        return {"counts": counts, "card": None, "more": held, "undo": undoable}
+        return {"counts": counts, "card": None, "more": held, "undo": undoable,
+                "custom": not col.decks.is_filtered(did)}
     card = col.get_card(q.cards[0].card.id)
     return {"counts": counts, "undo": undoable, "card": {
         "cid": card.id, "ord": card.ord, "flag": card.user_flag(), "marked": card.note().has_tag(MARKED), "queue": QUEUES[q.cards[0].queue],
