@@ -9,6 +9,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Card info while reviewing, in the ⋯ menu or with I: the card's dates, interval,
+  ease or FSRS memory, and its review history.
 - More in the review page's ⋯ menu: mark the note (`*`), bury (`=`) or suspend
   (`!`) all of its cards, set a due date, and reset the card. Undo takes each back.
 

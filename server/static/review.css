@@ -29,6 +29,12 @@ dialog label { display: flex; flex-wrap: wrap; align-items: center; justify-cont
 dialog input:not([type=radio], [type=checkbox]) { font: inherit; width: 110px; box-sizing: border-box; padding: 8px 10px;
   border: 2px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); }
 dialog .note { color: var(--soft); font-size: 14px; } dialog .err { color: var(--sh-bad); } dialog .err:empty { display: none; }
+#infobox { width: 560px; }
+#infobox dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0 0 16px; }
+#infobox dt { color: var(--soft); } #infobox dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+#infobox table { width: 100%; border-collapse: collapse; font-size: 14px; }
+#infobox :is(th, td) { padding: 6px 4px; text-align: left; vertical-align: top; border-top: 1px solid var(--line); }
+#infobox th { color: var(--soft); font-weight: normal; }
 dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 @media (max-width: 600px) { header { gap: 8px; } header .wide { display: none; } }
 .counts b { font-variant-numeric: tabular-nums; margin-left: 6px; }

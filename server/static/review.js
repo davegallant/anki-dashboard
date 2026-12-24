@@ -181,11 +181,13 @@
     box.querySelector(".err").textContent = "";
     box.showModal();
   }
-  function onSubmit(box, send) {
-    const submit = box.querySelector("[type=submit]");
+  for (const box of document.querySelectorAll("dialog")) {
     box.querySelector("[data-close]").addEventListener("click", () => box.close());
     // The keys go back to the card, not to the menu button that opened this.
     box.addEventListener("close", () => document.activeElement.blur());
+  }
+  function onSubmit(box, send) {
+    const submit = box.querySelector("[type=submit]");
     box.querySelector("form").addEventListener("submit", async (e) => {
       e.preventDefault();
       if (submit.disabled) return;
@@ -207,6 +209,26 @@
   onSubmit(el("duebox"), (f) => reschedule(el("duebox"), { action: "due", days: f.days.value }));
   onSubmit(el("resetbox"), () => reschedule(el("resetbox"), { action: "reset" }));
 
+  async function showInfo() {
+    closeMenu();
+    if (!cur || busy) return;
+    busy = true;
+    const box = el("infobox"), make = (tag, text) => { const e = document.createElement(tag); e.textContent = text; return e; };
+    let info = null;
+    try { info = await api(`/api/cards/${cur.cid}/info`); } catch (e) { console.error(e); } finally { busy = false; }
+    const { rows, history } = info || { rows: [], history: [] };
+    box.querySelector("dl").replaceChildren(...rows.flatMap(([label, value]) => [make("dt", label), make("dd", value)]));
+    box.querySelector("tbody").replaceChildren(...history.map((h) => {
+      const tr = document.createElement("tr");
+      tr.append(...[h.date, h.kind, h.rating, h.interval, h.secs].map((text) => make("td", text)));
+      return tr;
+    }));
+    box.querySelector("table").hidden = !history.length;
+    box.querySelector(".note").hidden = !info || history.length > 0;
+    openDialog(box);
+    if (!info) box.querySelector(".err").textContent = "Something went wrong. Try again.";
+  }
+
   function closeMenu() { el("menu").open = false; }
   el("menu").addEventListener("click", (e) => {
     const b = e.target.closest("[data-action]");
@@ -214,6 +236,7 @@
     closeMenu();
     const action = b.dataset.action;
     if (action === "replay") replay();
+    else if (action === "info") showInfo();
     else if (action === "mark") toggleMark();
     else if (action === "due" || action === "reset") { if (cur && !busy) openDialog(el(`${action}box`)); }
     else setAside(action);
@@ -233,6 +256,7 @@
     else if (e.key === "@") { e.preventDefault(); setAside("suspend"); }
     else if (e.key === "=") { e.preventDefault(); setAside("bury-note"); }
     else if (e.key === "!") { e.preventDefault(); setAside("suspend-note"); }
+    else if (e.key === "i") { e.preventDefault(); showInfo(); }
     else if (e.key === "*") { e.preventDefault(); toggleMark(); }
     else if ((e.key === " " || e.key === "Enter") && !revealed) { e.preventDefault(); reveal(); }
     else if (revealed && /^[1-4]$/.test(e.key)) { e.preventDefault(); answer(Number(e.key)); }

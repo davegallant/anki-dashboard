@@ -51,6 +51,7 @@ def _seed(path, media, endpoint):
     for i in range(3):
         add("Siblings", f"front{i}", f"reverse{i}", pairs)
         add("Later", f"later{i}")
+    add("Info <b>bold</b>", "info0")
     add("Typing", "typing", "word", col.models.by_name("Basic (type in the answer)"))
     add("Quiet", "quiet [sound:q.mp3]", "back [sound:a.mp3]")
     quiet, preset = col.decks.by_name("Quiet"), col.decks.add_config("Quiet")
@@ -267,6 +268,41 @@ def test_set_due_date_and_reset(page):
     page.wait_for_selector("#bar .show")
     page.click("#undo")
     _shows(page, "later0")
+
+
+def test_card_info(page):
+    page.set_viewport_size({"width": 390, "height": 700})
+    _open(page, "Info")
+    _shows(page, "info0")
+    info = page.locator("#infobox")
+    page.keyboard.press("Space")
+    page.wait_for_selector("#bar .r1")
+    page.keyboard.press("i")
+    pw.expect(info).to_be_visible()
+    pw.expect(info).to_contain_text("Info <b>bold</b>")  # as text, not markup
+    pw.expect(info.get_by_text("No reviews yet")).to_be_visible()
+    box = info.bounding_box()
+    assert box["x"] >= 0 and box["x"] + box["width"] <= 390
+    page.keyboard.press("1")
+    page.keyboard.press("Escape")
+    pw.expect(info).to_be_hidden()
+    pw.expect(page.locator("#bar .r1")).to_be_visible()  # still on the answer
+    page.keyboard.press("1")
+    page.wait_for_selector("#bar .show")
+    _qa(page).click()
+    page.keyboard.press("i")
+    pw.expect(info.locator("tbody tr")).to_have_count(1)  # this card's, not the last one's
+    pw.expect(info.locator("tbody")).to_contain_text("Again")
+    pw.expect(info.get_by_text("No reviews yet")).to_be_hidden()
+    assert info.evaluate("e => e.scrollWidth <= e.clientWidth")
+    assert info.locator("td").evaluate_all("""cells => cells.slice(1).every((c) => {
+      const r = document.createRange(); r.selectNodeContents(c); return r.getClientRects().length <= 1; })""")  # no split words
+    info.get_by_role("button", name="Close").click()
+    pw.expect(info).to_be_hidden()
+    page.route("**/info", lambda r: r.abort(), times=1)
+    _menu(page, "info")
+    pw.expect(info).to_contain_text("Something went wrong. Try again.")
+    pw.expect(info.locator("tbody tr")).to_have_count(0)
 
 
 def test_a_failed_set_due_date_keeps_the_dialog(page):

@@ -19,6 +19,7 @@
     <summary class="btn tool" title="Card actions" aria-label="Card actions">⋯</summary>
     <div class="items">
       <button data-action="replay">Replay audio <kbd>R</kbd></button>
+      <button data-action="info">Card info <kbd>I</kbd></button>
       <button data-action="mark"><span id="marklabel">Mark note</span> <kbd>*</kbd></button>
       <button data-action="bury" title="Until tomorrow">Bury card <kbd>-</kbd></button>
       <button data-action="bury-note" title="Every card of this note, until tomorrow">Bury note <kbd>=</kbd></button>
@@ -47,6 +48,14 @@
   <p class="err" role="alert"></p>
   <div class="actions"><button type="button" class="btn" data-close autofocus>Cancel</button><button type="submit" class="btn danger">Reset</button></div>
 </form></dialog>
+<dialog id="infobox" aria-labelledby="infotitle">
+  <h2 id="infotitle">Card info</h2>
+  <p class="err" role="alert"></p>
+  <dl></dl>
+  <p class="note">No reviews yet</p>
+  <table><thead><tr><th>Date</th><th>Type</th><th>Rating</th><th>Interval</th><th>Time</th></tr></thead><tbody></tbody></table>
+  <div class="actions"><button type="button" class="btn" data-close autofocus>Close</button></div>
+</dialog>
 <script src="/static/card.js"></script>
 <script src="/static/review.js"></script>
 </body>

@@ -28,6 +28,7 @@ from .profiles import ProfileStore
 from .remind import loop as remind_loop
 from .settings import Settings
 from .theme import HEAD as THEME_HEAD, TOGGLE
+from .cardinfo import card_info
 from .decks import (answer, bury, bury_note, compare_typed, deck_list_html, next_card, other_decks, reset, set_due,
                     set_flag, set_marked, studied_today, suspend, suspend_note, undo)
 from .importdeck import (Busy, DeckImportError, Jobs, add_deck, check_url, clear_temp, receive,
@@ -291,6 +292,11 @@ def create_app(settings: Settings) -> Starlette:
         card_or_404(col, cid)
         return {**preview(col, cid), "media": media_base(signed_in(request))}
 
+    def api_card_info(col, body, request):
+        cid = request.path_params["cid"]
+        card_or_404(col, cid)
+        return card_info(col, cid)
+
     def api_deck_undo(col, body, request):
         return {"undone": undo(col)}
 
@@ -486,6 +492,7 @@ def create_app(settings: Settings) -> Starlette:
             Route("/api/decks/{did:int}/next", api(api_deck_next)),
             Route("/api/decks/answer", api(api_deck_answer), methods=["POST"]),
             Route("/api/cards/{cid:int}", api(api_card)),
+            Route("/api/cards/{cid:int}/info", api(api_card_info)),
             Route("/api/cards/action", api(api_card_action), methods=["POST"]),
             Route("/api/decks/undo", api(api_deck_undo), methods=["POST"]),
             Route("/api/decks/typed", api(api_deck_typed), methods=["POST"]),

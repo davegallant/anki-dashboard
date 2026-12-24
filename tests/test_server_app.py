@@ -191,6 +191,18 @@ def test_card_actions(settings, sync_server, tmp_path):
     assert act("mark", on=False).json()["ok"] and c.get(f"/api/decks/{did}/next").json()["card"]["marked"] is False
 
 
+def test_card_info(settings, sync_server, tmp_path):
+    _upload(settings, tmp_path, _french)
+    c = TestClient(create_app(settings))
+    assert c.get("/api/cards/1/info").status_code == 401
+    r = c.post("/login", data={"username": "dev", "password": "pw"})
+    did = int(r.text.split("/study/deck/")[1].split('"')[0])
+    cid = c.get(f"/api/decks/{did}/next").json()["card"]["cid"]
+    info = c.get(f"/api/cards/{cid}/info").json()
+    assert ["Deck", "French"] in info["rows"] and info["history"] == []
+    assert c.get("/api/cards/1/info").status_code == 404
+
+
 def test_media_gets_csp(settings, sync_server, tmp_path):
     import dataclasses
     media = tmp_path / "media"
