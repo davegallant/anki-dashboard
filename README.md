@@ -11,14 +11,18 @@ through the sync server, so desktop Anki and AnkiDroid see the same progress.
   and how much you studied today.
 - **Review:** Show answer (Space), then Again / Hard / Good / Easy (1–4).
   Undo (Ctrl+Z) takes back the last answer and R replays the audio.
-  The ⋯ menu buries (-), suspends (@) or flags the card; those can be undone too.
-  It also opens the deck in Browse, in a new tab (B).
+  The ⋯ menu buries (-), suspends (@), flags, reschedules or resets the card,
+  buries (=) or suspends (!) its whole note, and marks the note (*); those can be
+  undone too. It also shows card info with the review history (I), and opens the
+  deck in Browse, in a new tab (B).
   Cards use the deck's own templates, styling, media and scripts, and
   type-in-the-answer fields, MathJax formulas, image occlusion and
   text-to-speech work like in Anki. Deck scripts run in an isolated
   frame that can't reach your account or send data anywhere; scripts that call
   desktop- or AnkiDroid-only APIs won't work. When today's new cards are
   used up, "Add 10 more new cards today" raises Anki's "Today only" limit.
+  Custom study reviews ahead, goes over forgotten cards or crams by tag.
+  Audio plays by itself unless the deck's options say not to.
 - **Browse:** find cards with Anki's search (`tag:verb`, `is:due`), look at both
   sides and suspend them. Editing stays in desktop Anki.
 - **Stats:** reviews and upcoming cards over a month or year, retention, your
