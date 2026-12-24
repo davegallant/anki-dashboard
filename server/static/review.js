@@ -12,7 +12,11 @@
     const init = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
     const r = await fetch(path, init);
     if (r.status === 401) { location.href = "/login"; throw new Error("signed out"); }
-    if (!r.ok) throw new Error(`${path}: ${r.status}`);
+    if (!r.ok) {
+      const e = new Error(`${path}: ${r.status}`);
+      e.reason = (await r.json().catch(() => ({}))).error;  // the server's words for it
+      throw e;
+    }
     return r.json();
   }
 
@@ -130,7 +134,8 @@
     return step(async () => { cur = null; await api("/api/cards/action", { cid, action }); });
   }
 
-  // Anki's flags, in its order and colours. Picking the current one takes it off.
+  // Anki's flags and marked star: what the header and menu show for the card.
+  // The flags are in Anki's order and colours. Picking the current one takes it off.
   const FLAGS = [["Red", "#e25252"], ["Orange", "#e8963a"], ["Green", "#3fae5a"], ["Blue", "#3f82e0"],
     ["Pink", "#e070c0"], ["Turquoise", "#2fb5b0"], ["Purple", "#9060d8"]];
   const flagButtons = FLAGS.map(([name, color], i) => {
@@ -141,30 +146,77 @@
   });
   el("flags").append(...flagButtons);
   function showFlag() {
+    el("marked").hidden = !(cur && cur.marked);
+    el("marklabel").textContent = cur && cur.marked ? "Unmark note" : "Mark note";
     const flag = cur ? cur.flag : 0, mark = el("flag");
     flagButtons.forEach((b, i) => b.setAttribute("aria-pressed", String(i + 1 === flag)));
     mark.hidden = !flag;
     if (flag) { mark.style.color = FLAGS[flag - 1][1]; mark.title = `${FLAGS[flag - 1][0]} flag`; }
   }
-  async function setFlag(n) {
+  // A change that leaves the card where it is.
+  async function change(key, value, body) {
     closeMenu();
     if (!cur || busy) return;
     busy = true;
-    const card = cur, flag = card.flag === n ? 0 : n;
+    const card = cur;
     try {
-      await api("/api/cards/action", { cid: card.cid, action: "flag", flag });
-      card.flag = flag;
+      await api("/api/cards/action", { cid: card.cid, ...body });
+      card[key] = value;
       showFlag();
       el("undo").disabled = false;
     } finally { busy = false; }
   }
+  function setFlag(n) {
+    if (!cur) return;
+    const flag = cur.flag === n ? 0 : n;
+    return change("flag", flag, { action: "flag", flag });
+  }
+  function toggleMark() {
+    if (cur) return change("marked", !cur.marked, { action: "mark", on: !cur.marked });
+  }
+
+  // Dialogs: a problem shows inside and leaves the dialog open to try again.
+  function openDialog(box) {
+    closeMenu();
+    box.querySelector(".err").textContent = "";
+    box.showModal();
+  }
+  function onSubmit(box, send) {
+    const submit = box.querySelector("[type=submit]");
+    box.querySelector("[data-close]").addEventListener("click", () => box.close());
+    // The keys go back to the card, not to the menu button that opened this.
+    box.addEventListener("close", () => document.activeElement.blur());
+    box.querySelector("form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (submit.disabled) return;
+      submit.disabled = true;
+      try { await send(e.target.elements); } catch (err) {
+        console.error(err);
+        box.querySelector(".err").textContent = err.reason || "Something went wrong. Try again.";
+      } finally { submit.disabled = false; }
+    });
+  }
+  // Reschedule the card on screen, then move on.
+  async function reschedule(box, body) {
+    if (!cur || busy) return;
+    busy = true;
+    try { await api("/api/cards/action", { cid: cur.cid, ...body }); cur = null; } finally { busy = false; }
+    box.close();
+    return step(async () => {});
+  }
+  onSubmit(el("duebox"), (f) => reschedule(el("duebox"), { action: "due", days: f.days.value }));
+  onSubmit(el("resetbox"), () => reschedule(el("resetbox"), { action: "reset" }));
 
   function closeMenu() { el("menu").open = false; }
   el("menu").addEventListener("click", (e) => {
     const b = e.target.closest("[data-action]");
     if (!b) return;
     closeMenu();
-    if (b.dataset.action === "replay") replay(); else setAside(b.dataset.action);
+    const action = b.dataset.action;
+    if (action === "replay") replay();
+    else if (action === "mark") toggleMark();
+    else if (action === "due" || action === "reset") { if (cur && !busy) openDialog(el(`${action}box`)); }
+    else setAside(action);
   });
   // Browse opens in a new tab, so the session stays where it was.
   el("browse").addEventListener("click", closeMenu);
@@ -172,13 +224,16 @@
   addEventListener("blur", closeMenu);  // a click in the card
 
   function onKey(e) {
-    if (e.altKey) return;
+    if (e.altKey || document.querySelector("dialog[open]")) return;
     if (e.ctrlKey || e.metaKey) { if (e.key === "z") { e.preventDefault(); undo(); } }
     else if (e.key === "Escape") closeMenu();
     else if (e.key === "r") { e.preventDefault(); replay(); }
     else if (e.key === "b") { e.preventDefault(); el("browse").click(); }
     else if (e.key === "-") { e.preventDefault(); setAside("bury"); }
     else if (e.key === "@") { e.preventDefault(); setAside("suspend"); }
+    else if (e.key === "=") { e.preventDefault(); setAside("bury-note"); }
+    else if (e.key === "!") { e.preventDefault(); setAside("suspend-note"); }
+    else if (e.key === "*") { e.preventDefault(); toggleMark(); }
     else if ((e.key === " " || e.key === "Enter") && !revealed) { e.preventDefault(); reveal(); }
     else if (revealed && /^[1-4]$/.test(e.key)) { e.preventDefault(); answer(Number(e.key)); }
   }

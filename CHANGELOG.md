@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- More in the review page's ⋯ menu: mark the note (`*`), bury (`=`) or suspend
+  (`!`) all of its cards, set a due date, and reset the card. Undo takes each back.
+
 ### Fixed
 
 - Reviewing follows the deck's "Don't play audio automatically" option. R and the

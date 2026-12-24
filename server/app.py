@@ -28,8 +28,8 @@ from .profiles import ProfileStore
 from .remind import loop as remind_loop
 from .settings import Settings
 from .theme import HEAD as THEME_HEAD, TOGGLE
-from .decks import (answer, bury, compare_typed, deck_list_html, next_card, other_decks, set_flag,
-                    studied_today, suspend, undo)
+from .decks import (answer, bury, bury_note, compare_typed, deck_list_html, next_card, other_decks, reset, set_due,
+                    set_flag, set_marked, studied_today, suspend, suspend_note, undo)
 from .importdeck import (Busy, DeckImportError, Jobs, add_deck, check_url, clear_temp, receive,
                          temp_path, validate)
 from .manage import delete_deck, manage_page, more_today, set_hidden
@@ -262,17 +262,26 @@ def create_app(settings: Settings) -> Starlette:
 
     def api_card_action(col, body, request):
         cid, action, flag = body.get("cid"), body.get("action"), body.get("flag")
-        if type(cid) is not int or action not in ("bury", "suspend", "unsuspend", "flag"):
+        simple = {"bury": bury, "suspend": suspend, "unsuspend": unsuspend, "bury-note": bury_note,
+                  "suspend-note": suspend_note, "reset": reset}
+        if type(cid) is not int or action not in (*simple, "flag", "due", "mark"):
             return JSONResponse({"error": "bad action"}, status_code=400)
         if action == "flag" and (type(flag) is not int or not 0 <= flag <= 7):
             return JSONResponse({"error": "bad flag"}, status_code=400)
+        if action == "due" and not isinstance(body.get("days"), str):
+            return JSONResponse({"error": "bad days"}, status_code=400)
+        if action == "mark" and not isinstance(body.get("on"), bool):
+            return JSONResponse({"error": "bad mark"}, status_code=400)
         card_or_404(col, cid)
-        if action == "bury":
-            bury(col, cid)
-        elif action == "suspend":
-            suspend(col, cid)
-        elif action == "unsuspend":
-            unsuspend(col, cid)
+        if action in simple:
+            simple[action](col, cid)
+        elif action == "due":
+            try:
+                set_due(col, cid, body["days"])
+            except ValueError as e:
+                return JSONResponse({"error": str(e)}, status_code=400)
+        elif action == "mark":
+            set_marked(col, cid, body["on"])
         else:
             set_flag(col, cid, flag)
         return {"ok": True, "status": status(col, col.get_card(cid))}

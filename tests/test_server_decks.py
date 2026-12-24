@@ -5,8 +5,8 @@ import json
 import pytest
 from anki.collection import Collection
 
-from server.decks import (TYPEANS_SLOT, answer, bury, compare_typed, deck_list_html, next_card, other_decks,
-                          set_flag, suspend, undo)
+from server.decks import (TYPEANS_SLOT, answer, bury, bury_note, compare_typed, deck_list_html, next_card, other_decks,
+                          reset, set_due, set_flag, set_marked, suspend, suspend_note, undo)
 
 
 def _col(tmp_path):
@@ -259,4 +259,113 @@ def test_autoplay_in_a_filtered_deck_uses_the_original_deck(tmp_path):
         seen[col.decks.name(col.get_card(card["cid"]).odid)] = card["autoplay"]
         suspend(col, card["cid"])
     assert seen == {"French::Verbs": False, "Spanish": True}
+    col.close()
+
+
+def _siblings(tmp_path):
+    """Two notes of two cards each, all due for review today."""
+    col = Collection(str(tmp_path / "c.anki2"))
+    did = col.decks.id("Pairs")
+    notes = []
+    for i in range(2):
+        n = col.new_note(col.models.by_name("Basic (and reversed card)"))
+        n["Front"], n["Back"], n.tags = f"q{i}", f"a{i}", ["verb"]
+        col.add_note(n, did)
+        notes.append(n)
+    col.sched.set_due_date([c for n in notes for c in n.card_ids()], "0")
+    return col, did
+
+
+def _state(col):
+    cards = [(c.id, c.type, c.queue, c.due, c.ivl, c.reps) for c in map(col.get_card, sorted(col.find_cards("")))]
+    return cards, [col.get_note(n).tags for n in sorted(col.find_notes(""))]
+
+
+@pytest.mark.parametrize("act, moves_on", [
+    (bury_note, True), (suspend_note, True), (lambda col, cid: set_due(col, cid, "5"), True), (reset, False),
+    (lambda col, cid: set_marked(col, cid, True), False)],
+    ids=["bury note", "suspend note", "due", "reset", "mark"])
+def test_card_actions_can_be_undone(tmp_path, act, moves_on):
+    col, did = _siblings(tmp_path)
+    cid = next_card(col, did)["card"]["cid"]
+    before = _state(col)
+    col.close()
+    col.reopen()  # no study queue, as after a sync
+    act(col, cid)
+    assert _state(col) != before
+    r = next_card(col, did)
+    assert r["undo"] is True
+    if moves_on:
+        assert r["card"]["cid"] != cid
+    assert undo(col) is True
+    assert _state(col) == before
+    assert next_card(col, did)["card"]["cid"] == cid
+    col.close()
+
+
+@pytest.mark.parametrize("act, queue", [(bury_note, -3), (suspend_note, -1)])
+def test_a_whole_note_is_set_aside(tmp_path, act, queue):
+    col, did = _siblings(tmp_path)
+    note = col.get_card(next_card(col, did)["card"]["cid"]).note()
+    act(col, note.card_ids()[0])
+    assert [col.get_card(c).queue for c in note.card_ids()] == [queue, queue]
+    others = set(col.find_cards("")) - set(note.card_ids())
+    assert {col.get_card(c).queue for c in others} == {2}
+    col.close()
+
+
+def test_unmarking_can_be_undone(tmp_path):
+    col, did = _siblings(tmp_path)
+    cid = next_card(col, did)["card"]["cid"]
+    set_marked(col, cid, True)
+    set_marked(col, cid, False)
+    assert next_card(col, did)["card"]["marked"] is False
+    assert undo(col) is True and next_card(col, did)["card"]["marked"] is True
+    col.close()
+
+
+def test_marking_keeps_other_tags(tmp_path):
+    col, did = _siblings(tmp_path)
+    card = next_card(col, did)["card"]
+    assert card["marked"] is False
+    note = col.get_card(card["cid"]).nid
+    set_marked(col, card["cid"], True)
+    set_marked(col, card["cid"], True)
+    assert next_card(col, did)["card"]["marked"] is True
+    assert sorted(col.get_note(note).tags) == ["marked", "verb"]
+    set_marked(col, card["cid"], False)
+    assert col.get_note(note).tags == ["verb"]
+    col.close()
+
+
+@pytest.mark.parametrize("days, low, high", [("0", 0, 0), ("5", 5, 5), (" 5 ", 5, 5), ("5-7", 5, 7), ("9999", 9999, 9999)])
+def test_set_due(tmp_path, days, low, high):
+    col, did = _siblings(tmp_path)
+    cid = next_card(col, did)["card"]["cid"]
+    set_due(col, cid, days)
+    card = col.get_card(cid)
+    assert (card.type, card.queue) == (2, 2) and low <= card.due - col.sched.today <= high
+    col.close()
+
+
+@pytest.mark.parametrize("days", ["", "x", "-1", "3!", "7-5", "99999", "5-", "1.5", "5\n6", "٣"])
+def test_set_due_refuses_anything_else(tmp_path, days):
+    col, did = _siblings(tmp_path)
+    cid = next_card(col, did)["card"]["cid"]
+    before = _state(col)
+    with pytest.raises(ValueError, match="Enter days as 5 or 5-7."):
+        set_due(col, cid, days)
+    assert _state(col) == before
+    col.close()
+
+
+def test_reset_makes_a_card_new_and_keeps_its_counts(tmp_path):
+    col, did = _siblings(tmp_path)
+    cid = next_card(col, did)["card"]["cid"]
+    answer(col, cid, 3, 1000)
+    reps = col.get_card(cid).reps
+    assert reps
+    reset(col, cid)
+    card = col.get_card(cid)
+    assert (card.type, card.queue, card.ivl, card.reps) == (0, 0, 0, reps)
     col.close()

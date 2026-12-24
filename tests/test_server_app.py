@@ -169,6 +169,28 @@ def test_other_decks_tab_and_review(settings, sync_server, tmp_path):
     assert c.post("/api/decks/answer", json={"cid": 1, "rating": 9, "ms": 0}).status_code == 400
 
 
+def test_card_actions(settings, sync_server, tmp_path):
+    _upload(settings, tmp_path, _french)
+    c = TestClient(create_app(settings))
+    assert c.post("/api/cards/action", json={"cid": 1, "action": "reset"}).status_code == 401
+    r = c.post("/login", data={"username": "dev", "password": "pw"})
+    did = int(r.text.split("/study/deck/")[1].split('"')[0])
+    cid = c.get(f"/api/decks/{did}/next").json()["card"]["cid"]
+
+    def act(action, card=cid, **extra):
+        return c.post("/api/cards/action", json={"cid": card, "action": action, **extra})
+    for bad in ({"action": "due"}, {"action": "due", "days": 5}, {"action": "mark"}, {"action": "mark", "on": 1}):
+        assert act(**bad).status_code == 400, bad
+    r = act("due", days="soon")
+    assert r.status_code == 400 and r.json() == {"error": "Enter days as 5 or 5-7."}
+    for action, extra in {"bury-note": {}, "suspend-note": {}, "due": {"days": "5"}, "reset": {}, "mark": {"on": True}}.items():
+        assert act(action, card=1, **extra).status_code == 404, action
+        assert act(action, **extra).json()["ok"] is True, action
+        assert c.post("/api/decks/undo", json={}).json() == {"undone": True}, action
+    assert act("mark", on=True).json()["ok"] and c.get(f"/api/decks/{did}/next").json()["card"]["marked"] is True
+    assert act("mark", on=False).json()["ok"] and c.get(f"/api/decks/{did}/next").json()["card"]["marked"] is False
+
+
 def test_media_gets_csp(settings, sync_server, tmp_path):
     import dataclasses
     media = tmp_path / "media"

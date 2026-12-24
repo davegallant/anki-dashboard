@@ -19,6 +19,10 @@ PLAY_RE = re.compile(r"\[anki:play:([qa]):(\d+)\]")
 TYPE_RE = re.compile(r"\[\[type:(.+?)\]\]")
 # Where the comparison goes on the back; the review page fills it in.
 TYPEANS_SLOT = "<!--typeans-->"
+# Days until a card is due: 5, or 5-7 for a random day between. Anki's "5!", which
+# also changes the interval, isn't offered.
+DAYS_RE = re.compile(r"([0-9]{1,4})(?:-([0-9]{1,4}))?")
+MARKED = "marked"  # the tag Anki's Mark Note sets
 # Which of the three counts a card belongs to, by the queue Anki took it from.
 QUEUES = {QueuedCards.NEW: "new", QueuedCards.LEARNING: "learn", QueuedCards.REVIEW: "review"}
 RATINGS = {1: CardAnswer.AGAIN, 2: CardAnswer.HARD, 3: CardAnswer.GOOD, 4: CardAnswer.EASY}
@@ -70,13 +74,52 @@ def set_flag(col: Collection, cid: int, flag: int) -> None:
     col.set_user_flag_for_cards(flag, [cid])
 
 
+def bury_note(col: Collection, cid: int) -> None:
+    """Put every card of the card's note off until tomorrow."""
+    _build_queue(col)
+    col.sched.bury_notes([col.get_card(cid).nid])
+
+
+def suspend_note(col: Collection, cid: int) -> None:
+    """Stop every card of the card's note coming up until it's unsuspended."""
+    _build_queue(col)
+    col.sched.suspend_notes([col.get_card(cid).nid])
+
+
+def set_due(col: Collection, cid: int, days: str) -> None:
+    """Make the card due in some days, as a review card."""
+    days = days.strip()
+    m = DAYS_RE.fullmatch(days)
+    if not m or (m[2] and int(m[1]) > int(m[2])):
+        raise ValueError("Enter days as 5 or 5-7.")
+    _build_queue(col)
+    col.sched.set_due_date([cid], days)
+
+
+def reset(col: Collection, cid: int) -> None:
+    """Make the card new again, in its original place among the new cards."""
+    _build_queue(col)
+    col.sched.schedule_cards_as_new([cid], restore_position=True, reset_counts=False)
+
+
+def set_marked(col: Collection, cid: int, on: bool) -> None:
+    """Anki's Mark Note, which is a tag on the note."""
+    nid = col.get_card(cid).nid
+    if on:
+        col.tags.bulk_add([nid], MARKED)
+    else:
+        col.tags.bulk_remove([nid], MARKED)
+
+
 def can_undo(col: Collection) -> bool:
     """Whether Anki's last step was made while reviewing. Anything else, such as
     opening another deck or a change in Settings, isn't this page's to undo; a
     sync clears Anki's undo history."""
     tr = col.tr
     return col.undo_status().undo in (tr.actions_answer_card(), tr.studying_bury(),
-                                      tr.studying_suspend(), tr.actions_set_flag())
+                                      tr.studying_suspend(), tr.actions_set_flag(),
+                                      tr.actions_set_due_date(), tr.actions_forget_card(),
+                                      tr.actions_update_tag(), tr.actions_remove_tag())  # mark and unmark
 
 
 def undo(col: Collection) -> bool:
@@ -209,7 +252,7 @@ def next_card(col: Collection, did: int) -> dict:
         return {"counts": counts, "card": None, "more": held, "undo": undoable}
     card = col.get_card(q.cards[0].card.id)
     return {"counts": counts, "undo": undoable, "card": {
-        "cid": card.id, "ord": card.ord, "flag": card.user_flag(), "queue": QUEUES[q.cards[0].queue],
+        "cid": card.id, "ord": card.ord, "flag": card.user_flag(), "marked": card.note().has_tag(MARKED), "queue": QUEUES[q.cards[0].queue],
         "autoplay": card.autoplay(),  # the deck preset's; the original deck's in a filtered deck
         **card_sides(col, card),
         "choices": choices(col, card.id),

@@ -47,6 +47,11 @@ def _seed(path, media, endpoint):
     spoken["tmpls"][0]["qfmt"] = "{{tts en_US:Front}} {{Front}}"
     col.models.update_dict(spoken)
     add("Speech", "hello [sound:x.mp3]", model=spoken)
+    pairs = col.models.by_name("Basic (and reversed card)")
+    for i in range(3):
+        add("Siblings", f"front{i}", f"reverse{i}", pairs)
+        add("Later", f"later{i}")
+    add("Typing", "typing", "word", col.models.by_name("Basic (type in the answer)"))
     add("Quiet", "quiet [sound:q.mp3]", "back [sound:a.mp3]")
     quiet, preset = col.decks.by_name("Quiet"), col.decks.add_config("Quiet")
     preset["autoplay"] = False
@@ -175,6 +180,124 @@ def test_bury_suspend_and_flag(page):
         page.click("#undo")
         _shows(page, text)
     pw.expect(page.locator("#flag")).to_be_visible()
+
+
+def _menu(page, action):
+    page.click("#menu summary")
+    page.click(f"[data-action={action}]")
+    pw.expect(page.locator("#menu .items")).to_be_hidden()
+
+
+def test_set_a_whole_note_aside(page):
+    _open(page, "Siblings")
+    _shows(page, "front0")
+    page.keyboard.press("=")
+    _shows(page, "front1")  # not the reverse of the first note
+    _qa(page).click()
+    page.keyboard.press("!")  # from inside the card too
+    _shows(page, "front2")
+    for text in ("front1", "front0"):
+        page.click("#undo")
+        _shows(page, text)
+    _menu(page, "suspend-note")
+    _shows(page, "front1")
+    _menu(page, "bury-note")
+    _shows(page, "front2")
+    for text in ("front1", "front0"):
+        page.click("#undo")
+        _shows(page, text)
+
+
+def test_mark_a_note(page):
+    _open(page, "Siblings")
+    _shows(page, "front0")
+    star = page.locator("#marked")
+    pw.expect(star).to_be_hidden()
+    page.keyboard.press("Space")
+    page.wait_for_selector("#bar .r3")
+    page.keyboard.press("*")
+    pw.expect(star).to_be_visible()
+    pw.expect(page.locator("#bar .r3")).to_be_visible()  # the card stays, answer showing
+    page.reload()
+    pw.expect(star).to_be_visible()
+    page.click("#menu summary")
+    pw.expect(page.locator("[data-action=mark]")).to_contain_text("Unmark note")
+    page.click("[data-action=mark]")
+    pw.expect(star).to_be_hidden()
+    page.click("#undo")
+    pw.expect(star).to_be_visible()
+    _qa(page).click()
+    page.keyboard.press("*")
+    pw.expect(star).to_be_hidden()
+
+
+def test_set_due_date_and_reset(page):
+    _open(page, "Later")
+    _shows(page, "later0")
+    due, reset = page.locator("#duebox"), page.locator("#resetbox")
+    _menu(page, "due")
+    page.fill("#duebox input", "soon")
+    page.keyboard.press("Enter")
+    pw.expect(due.locator(".err")).to_have_text("Enter days as 5 or 5-7.")
+    page.keyboard.press("Escape")
+    pw.expect(due).to_be_hidden()
+    _shows(page, "later0")
+    _menu(page, "due")
+    pw.expect(due.locator(".err")).to_have_text("")  # last time's problem is gone
+    page.fill("#duebox input", "5")
+    page.keyboard.press("Enter")
+    _shows(page, "later1")
+    pw.expect(due).to_be_hidden()
+    _menu(page, "reset")
+    page.keyboard.press("=")  # keys don't reach the card behind a dialog
+    pw.expect(reset).to_be_visible()
+    reset.get_by_role("button", name="Cancel").click()
+    pw.expect(reset).to_be_hidden()
+    _shows(page, "later1")
+    page.keyboard.press("Space")  # the keys are the card's again, not the menu's
+    page.wait_for_selector("#bar .r4")
+    pw.expect(page.locator("#menu .items")).to_be_hidden()
+    _menu(page, "reset")
+    page.keyboard.press("4")
+    pw.expect(reset).to_be_visible()
+    reset.get_by_role("button", name="Reset").click()
+    page.wait_for_selector("#bar .show")
+    pw.expect(reset).to_be_hidden()
+    page.click("#undo")
+    page.wait_for_selector("#bar .show")
+    page.click("#undo")
+    _shows(page, "later0")
+
+
+def test_a_failed_set_due_date_keeps_the_dialog(page):
+    _open(page, "Later")
+    page.route("**/api/cards/action", lambda r: r.abort(), times=1)
+    _menu(page, "due")
+    page.fill("#duebox input", "5")
+    page.keyboard.press("Enter")
+    pw.expect(page.locator("#duebox .err")).to_have_text("Something went wrong. Try again.")
+    pw.expect(page.locator("#duebox button[type=submit]")).to_be_enabled()
+
+
+def test_card_keys_can_be_typed_in_an_answer(page):
+    _open(page, "Typing")
+    box = _qa(page).locator("#typeans")
+    pw.expect(box).to_be_focused()
+    page.keyboard.type("=!*i@-rb")
+    pw.expect(box).to_have_value("=!*i@-rb")
+    _shows(page, "typing")
+    pw.expect(page.locator("#marked")).to_be_hidden()
+
+
+def test_review_menu_fits_a_small_phone(page):
+    page.set_viewport_size({"width": 390, "height": 480})
+    _open(page, "Later")
+    page.click("#menu summary")
+    box = page.locator("#menu .items").bounding_box()
+    assert box["x"] >= 0 and box["x"] + box["width"] <= 390 and box["y"] + box["height"] <= 480
+    page.click("[data-action=due]")  # scrolls to it
+    box = page.locator("#duebox").bounding_box()
+    assert box["x"] >= 0 and box["x"] + box["width"] <= 390
 
 
 def test_browse_the_deck_in_a_new_tab(page):

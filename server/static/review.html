@@ -11,6 +11,7 @@
 <header>
   <a href="/" class="tab">← Decks</a>
   <h1>{title}</h1>
+  <span id="marked" class="flag" title="Marked note" hidden>★</span>
   <span id="flag" class="flag" hidden>⚑</span>
   <button id="undo" class="btn tool" title="Undo (Ctrl+Z)" disabled>↩<span class="wide"> Undo</span></button>
   <span class="counts"><b id="new" class="new" title="New">0</b> <b id="learn" class="learn" title="Learning">0</b> <b id="due" class="due" title="Due">0</b></span>
@@ -18,8 +19,13 @@
     <summary class="btn tool" title="Card actions" aria-label="Card actions">⋯</summary>
     <div class="items">
       <button data-action="replay">Replay audio <kbd>R</kbd></button>
-      <button data-action="bury">Bury until tomorrow <kbd>-</kbd></button>
-      <button data-action="suspend">Suspend <kbd>@</kbd></button>
+      <button data-action="mark"><span id="marklabel">Mark note</span> <kbd>*</kbd></button>
+      <button data-action="bury" title="Until tomorrow">Bury card <kbd>-</kbd></button>
+      <button data-action="bury-note" title="Every card of this note, until tomorrow">Bury note <kbd>=</kbd></button>
+      <button data-action="suspend">Suspend card <kbd>@</kbd></button>
+      <button data-action="suspend-note" title="Every card of this note">Suspend note <kbd>!</kbd></button>
+      <button data-action="due">Set due date…</button>
+      <button data-action="reset">Reset card…</button>
       <a id="browse" href="/browse?deck={did}" target="_blank">Browse deck <kbd>B</kbd></a>
       <div id="flags" role="group" aria-label="Flag"></div>
     </div>
@@ -28,6 +34,19 @@
 <iframe id="card" sandbox="allow-scripts" allow="focus-without-user-activation" title="card"></iframe>
 <div id="done" hidden><p>All done for now 🎉</p><button id="more" class="btn primary" hidden>Add 10 more new cards today</button></div>
 <footer id="bar"></footer>
+<dialog id="duebox" aria-labelledby="duetitle"><form method="dialog">
+  <h2 id="duetitle">Set due date</h2>
+  <label>Days from today<input name="days" value="1" maxlength="9" inputmode="text" autocomplete="off" autofocus></label>
+  <p class="note">0 is today. 5-7 picks a random day between.</p>
+  <p class="err" role="alert"></p>
+  <div class="actions"><button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn primary">Set</button></div>
+</form></dialog>
+<dialog id="resetbox" aria-labelledby="resettitle"><form method="dialog">
+  <h2 id="resettitle">Reset card</h2>
+  <p>This card becomes new again. Its review history is kept.</p>
+  <p class="err" role="alert"></p>
+  <div class="actions"><button type="button" class="btn" data-close autofocus>Cancel</button><button type="submit" class="btn danger">Reset</button></div>
+</form></dialog>
 <script src="/static/card.js"></script>
 <script src="/static/review.js"></script>
 </body>
