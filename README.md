@@ -7,7 +7,8 @@ through the sync server, so desktop Anki and AnkiDroid see the same progress.
 
 ![Signing in, reviewing a Japanese deck, Browse, Stats, Settings and the dark theme](docs/demo.gif)
 
-- **Decks:** every deck with cards, with Anki's New / Learn / Due counts.
+- **Decks:** every deck with cards, with Anki's New / Learn / Due counts,
+  and how much you studied today.
 - **Review:** Show answer (Space), then Again / Hard / Good / Easy (1–4).
   Undo (Ctrl+Z) takes back the last answer and R replays the audio.
   The ⋯ menu buries (-), suspends (@) or flags the card; those can be undone too.
@@ -24,9 +25,9 @@ through the sync server, so desktop Anki and AnkiDroid see the same progress.
   streak and card counts, for everything or one deck.
 - **Settings:** add a shared deck from a direct `.apkg` link (such as a GitHub
   release download) or an uploaded file; set each deck's new cards per day
-  (Anki's "This deck" limit); hide a deck in this app; delete a deck. Added
-  decks import in the background and sync, media included. Links to private
-  or internal addresses are refused.
+  (Anki's "This deck" limit) and the order new cards come in; hide a deck in
+  this app; delete a deck. Added decks import in the background and sync, media
+  included. Links to private or internal addresses are refused.
 - **Reminders (optional):** a daily message listing each deck with
   cards due, through [Apprise](https://github.com/caronc/apprise): ntfy, Gotify,
   Discord, Telegram, email and many more.

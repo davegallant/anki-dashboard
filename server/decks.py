@@ -225,12 +225,19 @@ DECK_PAGE = """<style>
 .decks .n {{ width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }}
 .decks .new {{ color: #1f6fd1; }} .decks .learn {{ color: #d14b1f; }} .decks .due {{ color: #2fb67c; }}
 .decks .n.zero {{ color: var(--sh-mute, #8a7a70); opacity: .45; }}
+.decks .studied {{ text-align: center; margin: 28px 0 0; font-size: 16px; color: var(--sh-mute, #8a7a70); }}
 </style>
 <div class="decks">{rows}</div>"""
 
 
-def deck_list_html(decks: list[dict]) -> str:
-    """Home: every deck, like Anki's deck list."""
+def studied_today(col: Collection) -> str:
+    """Anki's "Studied 151 cards in 38 minutes today (15.19s/card)", on one line and
+    without the invisible marks Anki puts around numbers."""
+    return " ".join(col.studied_today().translate({0x2068: None, 0x2069: None}).split())
+
+
+def deck_list_html(decks: list[dict], studied: str = "") -> str:
+    """Home: every deck, like Anki's deck list, with its "Studied … today" line below."""
     def n(value: int, cls: str) -> str:
         return f'<span class="n {cls}{" zero" if value == 0 else ""}">{value}</span>'
     rows = "".join(
@@ -240,4 +247,4 @@ def deck_list_html(decks: list[dict]) -> str:
         for d in decks)
     head = ('<div class="head"><span class="name">Deck</span><span class="n">New</span>'
             '<span class="n">Learn</span><span class="n">Due</span></div>') if decks else ""
-    return DECK_PAGE.format(rows=head + rows)
+    return DECK_PAGE.format(rows=head + rows + (f'<p class="studied">{html.escape(studied)}</p>' if studied else ""))

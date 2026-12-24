@@ -60,6 +60,52 @@ def more_today(col: Collection, did: int, extra: int = 10) -> int:
     return limit
 
 
+def order_choices(col: Collection) -> tuple[list[str], list[str]]:
+    """Anki's names for the new card gather and sort orders; the index is the stored value."""
+    tr = col.tr
+    return ([tr.deck_config_new_gather_priority_deck(),
+             tr.deck_config_new_gather_priority_position_lowest_first(),
+             tr.deck_config_new_gather_priority_position_highest_first(),
+             tr.deck_config_new_gather_priority_random_notes(),
+             tr.deck_config_new_gather_priority_random_cards(),
+             tr.deck_config_new_gather_priority_deck_then_random_notes()],
+            [tr.deck_config_sort_order_template_then_gather(),
+             tr.deck_config_sort_order_gather(),
+             tr.deck_config_sort_order_card_template_then_random(),
+             tr.deck_config_sort_order_random_note_then_template(),
+             tr.deck_config_sort_order_random()])
+
+
+def order_presets(col: Collection) -> list[dict]:
+    """Each options preset in use, with its new card order and its decks. A
+    subdeck is left out when a deck above it is listed for the same preset."""
+    from .decks import other_decks
+    out: dict[int, dict] = {}
+    for d in other_decks(col, include_hidden=True):
+        deck = col.decks.get(d["id"])
+        if deck["dyn"]:  # filtered decks have no preset
+            continue
+        conf = col.decks.config_dict_for_deck_id(d["id"])
+        preset = out.setdefault(conf["id"], {
+            "id": conf["id"], "name": conf["name"], "decks": [],
+            "gather": conf.get("newGatherPriority", 0), "sort": conf.get("newSortOrder", 0)})
+        if not any(deck["name"].startswith(f"{above}::") for above in preset["decks"]):
+            preset["decks"].append(deck["name"])
+    return list(out.values())
+
+
+def set_new_order(col: Collection, preset: int, gather: str, sort: str) -> None:
+    """Save the preset's new card gather and sort order, as in Anki's deck options."""
+    gathers, sorts = order_choices(col)
+    if gather not in map(str, range(len(gathers))) or sort not in map(str, range(len(sorts))):
+        raise ValueError("Pick an order from the list.")
+    conf = next((c for c in col.decks.all_config() if c["id"] == preset), None)
+    if conf is None:
+        raise ValueError("Those deck options are gone.")
+    conf["newGatherPriority"], conf["newSortOrder"] = int(gather), int(sort)
+    col.decks.update_config(conf)
+
+
 def delete_deck(col: Collection, did: int) -> None:
     col.decks.remove([did])
 
@@ -147,6 +193,10 @@ PAGE = """<style>
 .settings input {{ font: inherit; font-size: 15px; padding: 7px 10px; border: 2px solid var(--sh-line); border-radius: 14px;
   width: 9em; background: var(--sh-bg); color: var(--sh-ink); }}
 .settings .lim input {{ width: 4.5em; }}
+.settings .order {{ display: flex; flex-wrap: wrap; gap: 10px; align-items: end; width: 100%; }}
+.settings .order label {{ flex: 1 1 200px; min-width: 0; color: var(--sh-mute); font-size: 15px; }}
+.settings select {{ display: block; width: 100%; margin-top: 4px; font: inherit; font-size: 15px; padding: 7px 10px;
+  border: 2px solid var(--sh-line); border-radius: 14px; background: var(--sh-bg); color: var(--sh-ink); }}
 .settings .msg {{ background: #e3f6ec; color: #1d5e3f; padding: 10px 14px; border-radius: 14px; }}
 .settings .err {{ background: #fde3e6; color: #8a1f2d; padding: 10px 14px; border-radius: 14px; }}
 :root.dark .settings .msg {{ background: #1f4434; color: #b8f0d4; }} :root.dark .settings .err {{ background: #4a2328; color: #ffc9cf; }}
@@ -155,7 +205,7 @@ PAGE = """<style>
 <main class="settings"><h1>⚙️ Settings</h1>{notice}{importer}
 <h2>Decks</h2>{others}
 <p class="note">Hiding only changes this web app. Deleting a deck erases its cards and
-progress on every device.</p>
+progress on every device.</p>{orders}
 </main>"""
 
 
@@ -182,6 +232,33 @@ def _limit_controls(col: Collection, did: int, label: str) -> str:
             f'<button disabled>Save</button></form>')
 
 
+def _order_section(col: Collection) -> str:
+    import html as h
+    presets = order_presets(col)
+    if not presets:
+        return ""
+    gathers, sorts = order_choices(col)
+
+    def select(name: str, label: str, names: list[str], current: int) -> str:
+        options = "".join(f'<option value="{i}"{" selected" if i == current else ""}>{h.escape(n)}</option>'
+                          for i, n in enumerate(names))
+        return f'<label>{label}<select name="{name}" autocomplete="off">{options}</select></label>'
+    rows = "".join(
+        f'<div class="row"><span class="name">{h.escape(", ".join(p["decks"]))}<br>'
+        f'<small>Options preset: {h.escape(p["name"])}</small></span>'
+        '<form method="post" action="/settings" class="order" '
+        "onchange=\"const b = this.querySelector('button'), "
+        "c = [...this.querySelectorAll('option')].some((o) => o.selected !== o.defaultSelected); "
+        "b.disabled = !c; b.classList.toggle('add', c)\">"
+        f'<input type="hidden" name="action" value="order"><input type="hidden" name="preset" value="{p["id"]}">'
+        f'{select("gather", "Gather order", gathers, p["gather"])}{select("sort", "Sort order", sorts, p["sort"])}'
+        '<button disabled>Save</button></form></div>' for p in presets)
+    return (f'<h2>New card order</h2>{rows}<p class="note">Gather order picks which new cards you get; sort order '
+            'is how they are then shown. For a deck numbered across its subdecks, such as WaniKani by level, use '
+            f'“{h.escape(gathers[1])}” and “{h.escape(sorts[1])}”, and study from the parent deck. '
+            'Decks that share an options preset change together, on every device.</p>')
+
+
 def manage_page(col: Collection, msg: str = "", error: str = "") -> str:
     import html as h
     from .decks import other_decks
@@ -192,5 +269,5 @@ def manage_page(col: Collection, msg: str = "", error: str = "") -> str:
                       f'<span class="name">{h.escape(d["name"])}</span>{_limit_controls(col, d["id"], "New / day")}{toggle}'
                       f'{_erase_form("delete", "did", d["id"], d["name"])}</div>')
     notice = (f'<p class="err">{h.escape(error)}</p>' if error else "") + (f'<p class="msg">{h.escape(msg)}</p>' if msg else "")
-    return PAGE.format(notice=notice, importer=IMPORT_SECTION,
+    return PAGE.format(notice=notice, importer=IMPORT_SECTION, orders=_order_section(col),
                        others="".join(others) or '<p class="note">No decks yet.</p>')

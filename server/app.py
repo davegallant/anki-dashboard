@@ -29,10 +29,10 @@ from .remind import loop as remind_loop
 from .settings import Settings
 from .theme import HEAD as THEME_HEAD, TOGGLE
 from .decks import (answer, bury, compare_typed, deck_list_html, next_card, other_decks, set_flag,
-                    suspend, undo)
+                    studied_today, suspend, undo)
 from .importdeck import (Busy, DeckImportError, Jobs, add_deck, check_url, clear_temp, receive,
                          temp_path, validate)
-from .manage import delete_deck, manage_page, more_today, set_hidden, set_limit
+from .manage import delete_deck, manage_page, more_today, set_hidden, set_limit, set_new_order
 from .stats import stats_page
 from .sync import SyncConflict, login, sync
 
@@ -131,11 +131,12 @@ def create_app(settings: Settings) -> Starlette:
         banner = synced(user)
         with store.open_col(user) as col:
             decks = other_decks(col)
+            studied = studied_today(col)
         nav = NAV.format(back="", user=html.escape(user))
         if not decks:
             return banner + nav, ('<p style="font-size:20px;padding:24px;text-align:center">No decks in this account yet. '
                                   '<a href="/settings">Add a deck</a></p>')
-        return banner + nav, deck_list_html(decks)
+        return banner + nav, deck_list_html(decks, studied)
 
     async def home(request: Request):
         user = request.session.get("user")
@@ -354,6 +355,14 @@ def create_app(settings: Settings) -> Starlette:
                 elif action == "limit" and did:
                     try:
                         set_limit(col, did, str(form.get("limit", "")))
+                        done = "Saved."
+                    except ValueError as e:
+                        return 400, manage_page(col, error=str(e))
+                elif action == "order":
+                    try:
+                        preset = str(form.get("preset", ""))
+                        set_new_order(col, int(preset) if preset.isdecimal() else 0,
+                                      str(form.get("gather", "")), str(form.get("sort", "")))
                         done = "Saved."
                     except ValueError as e:
                         return 400, manage_page(col, error=str(e))

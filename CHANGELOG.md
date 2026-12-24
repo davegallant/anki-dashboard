@@ -7,6 +7,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Settings has "New card order": Anki's gather and sort order for each options
+  preset. Decks numbered across their subdecks, such as WaniKani by level, can
+  now be studied in that order from the parent deck.
+- The deck list shows Anki's "Studied … cards in … today" line.
+
 ## [0.3.1] - 2026-12-23
 
 ### Fixed

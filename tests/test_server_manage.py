@@ -1,4 +1,5 @@
 # tests/test_server_manage.py
+import pytest
 from anki.collection import Collection
 
 from server.decks import other_decks
@@ -62,4 +63,39 @@ def test_deck_limits(tmp_path):
         more_today(col, 424242)
     except ValueError as e:
         assert str(e) == "That deck is gone."
+    col.close()
+
+
+def test_new_card_order(tmp_path):
+    from server.decks import next_card
+    from server.manage import order_presets, set_new_order
+    col = Collection(str(tmp_path / "c.anki2"))
+    # Added in turn, so positions run across the subdecks: Z's first card comes before A's.
+    _basic(col, "WK::Z", "z1")
+    _basic(col, "WK::A", "a1")
+    did = col.decks.id_for_name("WK")
+    [preset] = order_presets(col)
+    assert preset["decks"] == ["WK"] and (preset["gather"], preset["sort"]) == (0, 0)
+    assert "a1" in next_card(col, did)["card"]["question"]  # subdeck by subdeck
+    set_new_order(col, preset["id"], "1", "1")
+    [preset] = order_presets(col)
+    assert (preset["gather"], preset["sort"]) == (1, 1)
+    assert "z1" in next_card(col, did)["card"]["question"]
+    for args in ((preset["id"], "9", "0"), (preset["id"], "0", "x"), (424242, "0", "0")):
+        with pytest.raises(ValueError):
+            set_new_order(col, *args)
+    col.close()
+
+
+def test_new_card_order_lists_each_preset_with_its_decks(tmp_path):
+    from server.manage import order_presets
+    col = Collection(str(tmp_path / "c.anki2"))
+    for deck in ("Kaishi", "WK::A", "WK::B"):
+        _basic(col, deck)
+    assert [p["decks"] for p in order_presets(col)] == [["Kaishi", "WK"]]  # subdecks go without saying
+    own = col.decks.add_config_returning_id("Own")
+    deck = col.decks.get(col.decks.id_for_name("WK::B"))
+    deck["conf"] = own
+    col.decks.save(deck)
+    assert [p["decks"] for p in order_presets(col)] == [["Kaishi", "WK"], ["WK::B"]]
     col.close()
