@@ -199,21 +199,29 @@
       } finally { submit.disabled = false; }
     });
   }
+  function reschedule(action) {
+    if (!cur || busy) return;
+    openDialog(el(`${action}box`));
+    if (action !== "due") return;
+    const days = el("duebox").querySelector("input");
+    days.value = "1";
+    days.select();  // typing replaces it
+  }
   // Reschedule the card on screen, then move on.
-  async function reschedule(box, body) {
+  async function saveSchedule(box, body) {
     if (!cur || busy) return;
     busy = true;
     try { await api("/api/cards/action", { cid: cur.cid, ...body }); cur = null; } finally { busy = false; }
     box.close();
     return step(async () => {});
   }
-  onSubmit(el("duebox"), (f) => reschedule(el("duebox"), { action: "due", days: f.days.value }));
-  onSubmit(el("resetbox"), () => reschedule(el("resetbox"), { action: "reset" }));
+  onSubmit(el("duebox"), (f) => saveSchedule(el("duebox"), { action: "due", days: f.days.value }));
+  onSubmit(el("resetbox"), () => saveSchedule(el("resetbox"), { action: "reset" }));
 
   // Custom study: each kind's amount, and what it does to the schedule.
   const STUDY = {
     ahead: { label: "Days ahead", value: 1, max: 365, note: "Cards due soon, reviewed early. Answers reschedule them." },
-    forgot: { label: "Answered Again in the last days", value: 1, max: 30, note: "Answers don't change when cards are next due." },
+    forgot: { label: "Days to look back", value: 1, max: 30, note: "Cards you answered Again. Answers don't change when cards are next due." },
     cram: { label: "Cards at most", value: 100, max: 9999, note: "Any cards, in random order. Answers don't change when they are next due." },
   };
   const study = el("studybox").querySelector("form").elements;
@@ -276,7 +284,7 @@
     if (action === "replay") replay();
     else if (action === "info") showInfo();
     else if (action === "mark") toggleMark();
-    else if (action === "due" || action === "reset") { if (cur && !busy) openDialog(el(`${action}box`)); }
+    else if (action === "due" || action === "reset") reschedule(action);
     else setAside(action);
   });
   // Browse opens in a new tab, so the session stays where it was.

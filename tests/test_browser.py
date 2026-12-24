@@ -330,6 +330,7 @@ def test_custom_study(page):
     pw.expect(amount).to_have_value("100")
     pw.expect(tags.locator("label")).to_have_text(["<i>odd</i>", "plain"])  # as text, not markup
     box.get_by_label("Forgotten").check()
+    pw.expect(box).to_contain_text("Days to look back")
     pw.expect(amount).to_have_value("1")
     pw.expect(tags).to_be_hidden()
     box.get_by_label("Cram").check()
@@ -342,6 +343,26 @@ def test_custom_study(page):
     pw.expect(page.locator("#custom")).to_be_hidden()
     page.goto("/")
     pw.expect(page.locator("a.deck", has_text="Custom Study Session")).to_have_count(0)
+
+
+def test_typing_a_due_date_replaces_the_last_one(page):
+    _open(page, "Later")
+    page.wait_for_selector("#bar .show")
+    days = page.locator("#duebox input")
+    for typed in ("5", "7"):  # the second time, on the next card
+        _menu(page, "due")
+        pw.expect(days).to_have_value("1")
+        page.keyboard.type(typed)
+        pw.expect(days).to_have_value(typed)
+        with page.expect_request("**/api/cards/action") as sent:
+            page.keyboard.press("Enter")
+        assert sent.value.post_data_json["days"] == typed
+        pw.expect(page.locator("#duebox")).to_be_hidden()
+        page.wait_for_selector("#bar .show")
+    for _ in range(2):
+        page.click("#undo")
+        page.wait_for_function("!document.querySelector('#undo').matches(':focus')")
+        page.wait_for_selector("#bar .show")
 
 
 def test_a_failed_set_due_date_keeps_the_dialog(page):

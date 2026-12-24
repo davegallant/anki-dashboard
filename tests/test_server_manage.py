@@ -39,6 +39,21 @@ def test_delete_deck(tmp_path):
     col.close()
 
 
+def test_deleting_a_session_only_sends_its_cards_home(tmp_path):
+    from server.customstudy import start
+    from server.manage import manage_page
+    col = Collection(str(tmp_path / "c.anki2"))
+    nid = _basic(col, "Spanish")
+    spanish = col.decks.id_for_name("Spanish")
+    session = start(col, spanish, "cram", 100, [])
+    page = manage_page(col)
+    assert "Delete Custom Study Session? Its cards go back to their decks." in page
+    assert "Erase Custom Study Session" not in page and "Erase Spanish and its progress?" in page
+    delete_deck(col, session)
+    assert [c.did for c in col.get_note(nid).cards()] == [spanish]
+    col.close()
+
+
 def test_more_today(tmp_path):
     from server.manage import more_today, new_limit
     col = Collection(str(tmp_path / "c.anki2"))

@@ -142,13 +142,13 @@ PAGE = """<style>
 <main class="settings"><h1>⚙️ Settings</h1>{notice}{importer}
 <h2>Decks</h2>{others}
 <p class="note">Hiding only changes this web app. Deleting a deck erases its cards and
-progress on every device.</p>
+progress on every device, except for a custom study session or other filtered deck, whose cards go back to their decks.</p>
 </main>"""
 
 
-def _erase_form(action: str, field: str, value, what: str) -> str:
+def _erase_form(action: str, field: str, value, question: str) -> str:
     import html as h
-    return (f'<form method="post" action="/settings" onsubmit="return confirm({h.escape(json.dumps(f"Erase {what} and its progress?"), quote=True)})">'
+    return (f'<form method="post" action="/settings" onsubmit="return confirm({h.escape(json.dumps(question), quote=True)})">'
             f'<input type="hidden" name="action" value="{action}"><input type="hidden" name="{field}" value="{h.escape(str(value), quote=True)}">'
             f'<button class="danger">Delete</button></form>')
 
@@ -165,9 +165,11 @@ def manage_page(col: Collection, msg: str = "", error: str = "") -> str:
     for d in other_decks(col, include_hidden=True):
         toggle = _button("show" if d["hidden"] else "hide", "did", d["id"], "Show" if d["hidden"] else "Hide")
         options = "" if col.decks.is_filtered(d["id"]) else f'<a class="tab" href="/settings/deck/{d["id"]}">Options</a>'
+        question = (f"Delete {d['name']}? Its cards go back to their decks." if col.decks.is_filtered(d["id"])
+                    else f"Erase {d['name']} and its progress?")
         others.append(f'<div class="row{" hidden" if d["hidden"] else ""}" style="margin-left:{d["depth"] * 20}px">'
                       f'<span class="name">{h.escape(d["name"])}</span>{options}{toggle}'
-                      f'{_erase_form("delete", "did", d["id"], d["name"])}</div>')
+                      f'{_erase_form("delete", "did", d["id"], question)}</div>')
     notice = (f'<p class="err">{h.escape(error)}</p>' if error else "") + (f'<p class="msg">{h.escape(msg)}</p>' if msg else "")
     return PAGE.format(notice=notice, importer=IMPORT_SECTION,
                        others="".join(others) or '<p class="note">No decks yet.</p>')
