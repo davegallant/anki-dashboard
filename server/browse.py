@@ -1,4 +1,4 @@
-"""The card browser: find cards with Anki's search and look at them. No editing."""
+"""The card browser: find cards with Anki's search and look at them."""
 
 from __future__ import annotations
 

@@ -119,7 +119,8 @@ def can_undo(col: Collection) -> bool:
     return col.undo_status().undo in (tr.actions_answer_card(), tr.studying_bury(),
                                       tr.studying_suspend(), tr.actions_set_flag(),
                                       tr.actions_set_due_date(), tr.actions_forget_card(),
-                                      tr.actions_update_tag(), tr.actions_remove_tag())  # mark and unmark
+                                      tr.actions_update_tag(), tr.actions_remove_tag(),  # mark and unmark
+                                      tr.actions_update_note())
 
 
 def undo(col: Collection) -> bool:
@@ -218,7 +219,10 @@ def _type_answer(field: dict | None, text: str) -> str:
 
 def compare_typed(col: Collection, cid: int, typed: str) -> str:
     """Anki's diff of what was typed against the field, for the back of the card."""
-    card = col.get_card(cid)
+    return compare_card(col, col.get_card(cid), typed)
+
+
+def compare_card(col: Collection, card, typed: str) -> str:
     field = _type_field(col, card, card.question())
     if field is None or field["missing"] or field.get("empty"):
         return ""

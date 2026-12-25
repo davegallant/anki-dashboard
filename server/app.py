@@ -22,7 +22,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, PlainT
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from .browse import browse_page, preview, status, unsuspend
+from .browse import browse_page, preview, row, status, unsuspend
 from .limit import LoginLimit
 from .profiles import ProfileStore
 from .remind import loop as remind_loop
@@ -30,11 +30,12 @@ from .settings import Settings
 from .theme import HEAD as THEME_HEAD, TOGGLE
 from .cardinfo import card_info
 from .customstudy import start as start_study, study_tags
-from .decks import (answer, bury, bury_note, compare_typed, deck_list_html, next_card, other_decks, reset, set_due,
+from .decks import (MARKED, answer, bury, bury_note, card_sides, compare_typed, deck_list_html, next_card, other_decks, reset, set_due,
                     set_flag, set_marked, studied_today, suspend, suspend_note, undo)
 from .importdeck import (Busy, DeckImportError, Jobs, add_deck, check_url, clear_temp, receive,
                          temp_path, validate)
 from .manage import delete_deck, manage_page, more_today, set_hidden
+from .note import Warn, draft as draft_note, edit as edit_note, read as read_note
 from .options import options_page, save as save_options
 from .stats import stats_page
 from .sync import SyncConflict, login, sync
@@ -298,6 +299,41 @@ def create_app(settings: Settings) -> Starlette:
         card_or_404(col, cid)
         return card_info(col, cid)
 
+    def strings(value, length=None) -> bool:
+        return (isinstance(value, list) and len(value) == (length or len(value))
+                and all(isinstance(v, str) for v in value))
+
+    def api_card_note(col, body, request):
+        """The note's fields and tags, or save changed ones."""
+        cid = request.path_params["cid"]
+        card = card_or_404(col, cid)
+        if request.method == "GET":
+            return read_note(col, cid)
+        fields, tags, accept = body.get("fields"), body.get("tags"), body.get("accept")
+        if (not isinstance(fields, dict) or not all(strings(v, 2) for v in fields.values())
+                or not (tags is None or strings(tags, 2)) or not isinstance(accept, str)):
+            return JSONResponse({"error": "bad note"}, status_code=400)
+        try:
+            edit_note(col, cid, fields, tags, accept)
+        except Warn as e:
+            return JSONResponse({"warning": str(e)}, status_code=409)
+        except ValueError as e:
+            return JSONResponse({"error": str(e)}, status_code=400)
+        note = col.get_note(card.nid)
+        return {"cid": cid, **card_sides(col, col.get_card(cid)), "marked": note.has_tag(MARKED),
+                "rows": [row(col, c) for c in note.card_ids()]}
+
+    def api_card_draft(col, body, request):
+        """The card as it would look with these fields, for the editor's preview."""
+        cid, fields = request.path_params["cid"], body.get("fields")
+        if not isinstance(fields, dict) or not strings(list(fields.values())):
+            return JSONResponse({"error": "bad note"}, status_code=400)
+        card_or_404(col, cid)
+        try:
+            return {**draft_note(col, cid, fields), "media": media_base(signed_in(request))}
+        except ValueError as e:
+            return JSONResponse({"error": str(e)}, status_code=400)
+
     def api_deck_undo(col, body, request):
         return {"undone": undo(col)}
 
@@ -511,6 +547,8 @@ def create_app(settings: Settings) -> Starlette:
             Route("/api/decks/answer", api(api_deck_answer), methods=["POST"]),
             Route("/api/cards/{cid:int}", api(api_card)),
             Route("/api/cards/{cid:int}/info", api(api_card_info)),
+            Route("/api/cards/{cid:int}/note", api(api_card_note), methods=["GET", "POST"]),
+            Route("/api/cards/{cid:int}/draft", api(api_card_draft), methods=["POST"]),
             Route("/api/cards/action", api(api_card_action), methods=["POST"]),
             Route("/api/decks/undo", api(api_deck_undo), methods=["POST"]),
             Route("/api/decks/typed", api(api_deck_typed), methods=["POST"]),
