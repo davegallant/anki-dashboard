@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import html
+import math
 import re
 from collections.abc import Mapping
+from datetime import datetime
 
 from anki.collection import Collection
 from anki.deck_config_pb2 import DeckConfig, DeckConfigsForUpdate, UpdateDeckConfigsRequest
@@ -42,6 +44,85 @@ def parse_steps(text: str) -> list[float]:
             raise ValueError("Write steps like 30s 10m 1h 1d.")
         out.append(secs / 60)
     return out
+
+
+def params_text(params) -> str:
+    return ", ".join(f"{p:.4f}" for p in params)
+
+
+def parse_params(text: str) -> list[float]:
+    """FSRS parameters as Anki writes them; none means Anki's defaults."""
+    try:
+        out = [float(word) for word in text.replace(",", " ").split()]
+    except ValueError:
+        out = [math.nan]
+    if len(out) not in (0, 17, 19, 21) or not all(map(math.isfinite, out)):  # FSRS 4.5, 5 and 6
+        raise ValueError("The FSRS parameters should be 21 numbers.")
+    return out
+
+
+def _params(c: Config) -> list[float]:
+    """The preset's parameters: the newest version it has, as Anki picks them."""
+    return list(c.fsrs_params_6 or c.fsrs_params_5 or c.fsrs_params_4)
+
+
+def optimize(col: Collection, did: int, preset: int | None, shown: str) -> dict:
+    """FSRS parameters fitted to the reviews of the preset's cards, the way desktop
+    Anki does it. Only offers them: saving is up to the page."""
+    _, conf = load(col, did, preset)
+    c, current = conf.config, parse_params(shown)
+    if shown == params_text(_params(c)):
+        current = _params(c)  # not the rounded ones
+    search = f'preset:"{conf.name}"'
+    if '"' in conf.name:  # which Anki's search can't take, not even escaped
+        search = "did:" + ",".join(str(d) for d in col.decks.decks_using_config(_preset(col, conf.id)) or [0])
+    since = 0
+    if c.ignore_revlogs_before_date:
+        since = int(datetime.fromisoformat(c.ignore_revlogs_before_date).timestamp() * 1000)
+    same_day, minutes = 0, 0.0
+    for step in c.relearn_steps:
+        minutes += step
+        if minutes >= 1440:
+            break
+        same_day += 1
+    result = col._backend.compute_fsrs_params(
+        search=c.param_search or f"{search} -is:suspended", current_params=current,
+        ignore_revlogs_before_ms=since, num_of_relearning_steps=same_day, health_check=False)
+    if not result.fsrs_items:
+        raise ValueError("This preset's cards have no reviews to learn from yet.")
+    if current and params_text(result.params) == params_text(current):
+        return {"params": params_text(current), "message": "These parameters are already the best fit."}
+    return {"params": params_text(result.params),
+            "message": f"Fitted to {result.fsrs_items:,} reviews. Save to use these parameters."}
+
+
+def _preset_name(col: Collection, text: str, own: int | None = None) -> str:
+    name = " ".join(text.split())
+    if not name:
+        raise ValueError("Type a name for the preset.")
+    if any(c["name"].casefold() == name.casefold() and c["id"] != own for c in col.decks.all_config()):
+        raise ValueError("There is already a preset with that name.")
+    return name
+
+
+def _preset(col: Collection, preset: int) -> dict:
+    conf = next((c for c in col.decks.all_config() if c["id"] == preset), None)
+    if conf is None:
+        raise ValueError("That preset is gone.")
+    return conf
+
+
+def make_preset(col: Collection, text: str, copy: int | None = None) -> int:
+    """A preset with Anki's defaults, or a copy of another. No deck uses it yet.
+    (Deleting one stays in desktop Anki: it makes Anki require a full sync.)"""
+    source = _preset(col, copy) if copy else None
+    return col.decks.add_config_returning_id(_preset_name(col, text), source)
+
+
+def rename_preset(col: Collection, preset: int, text: str) -> None:
+    conf = _preset(col, preset)
+    conf["name"] = _preset_name(col, text, preset)
+    col.decks.update_config(conf)
 
 
 def _number(text: str, low: int, high: int = MAX) -> int:
@@ -180,6 +261,10 @@ def save(col: Collection, did: int, form: Mapping[str, str]) -> None:
         c.review_order = Config.REVIEW_CARD_ORDER_DAY
 
     if flags["fsrs"]:
+        if (value := edited("fsrs_params", params_text(_params(c)))) is not None:
+            for field in ("fsrs_params_4", "fsrs_params_5", "fsrs_params_6"):
+                c.ClearField(field)
+            c.fsrs_params_6.extend(parse_params(value))
         if form.get("retention_tab") == "deck":
             shown = _percent(limits.desired_retention) if limits.HasField("desired_retention") else ""
             if (value := edited("retention_deck", shown)) is not None:
@@ -288,12 +373,23 @@ def options_page(col: Collection, did: int, preset: int | None = None, msg: str 
                 menu("interday_learning_mix", tr.deck_config_interday_step_priority()),
                 menu("review_order", review, sm2_orders, "sm2"), menu("review_order", review, fsrs_orders, "fsrs")),
         section("FSRS", "fsrs", switch("fsrs", "FSRS", data.fsrs, True), retention,
-                '<p class="note fsrs">Optimize the FSRS parameters in desktop Anki.</p>'),
+                f'<div class="fsrs"><label>FSRS parameters<textarea name="fsrs_params" rows="4" autocomplete="off" spellcheck="false" '
+                f'placeholder="Anki\'s defaults">{params_text(_params(c))}</textarea></label>'
+                f'<button type="button" class="btn" id="optimize">{e(_plain(tr.deck_config_optimize_button()))}</button>'
+                '<p class="note" id="optimized" role="status">Optimize fits them to your reviews of the cards that use this preset. '
+                'Once a month is plenty.</p></div>'),
         section(tr.deck_config_bury_title(), "burying",
                 switch("bury_new", tr.deck_config_bury_new_siblings(), c.bury_new),
                 switch("bury_reviews", tr.deck_config_bury_review_siblings(), c.bury_reviews),
                 switch("bury_interday_learning", tr.deck_config_bury_interday_learning_siblings(), c.bury_interday_learning)),
-        '</form></main><script src="/static/options.js"></script>'))
+        '</form>',
+        f'<form method="post" action="/settings/deck/{did}/preset" class="presets"><h2>Presets</h2>'
+        f'<input type="hidden" name="preset" value="{conf.id}"><input name="name" value="{e(conf.name, quote=True)}" aria-label="Preset name" '
+        'maxlength="100" autocomplete="off" required><div><button class="btn" name="action" value="rename">Rename</button>'
+        '<button class="btn" name="action" value="copy">Copy</button><button class="btn" name="action" value="new">New</button></div>'
+        '<p class="note">Rename changes the preset shown above. Copy starts a new one from it, and New one from Anki\'s defaults, under the '
+        'name you type. Deleting presets stays in desktop Anki, because it makes every device do a full sync.</p></form>'
+        '</main><script src="/static/options.js"></script>'))
 
 
 def _plain(text: str) -> str:

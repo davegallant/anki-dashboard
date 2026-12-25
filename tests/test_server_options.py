@@ -8,7 +8,8 @@ from anki.collection import Collection
 
 from server.decks import next_card
 from server.manage import more_today, new_limit
-from server.options import load, options_page, parse_steps, save, steps_text
+from server.options import (load, make_preset, optimize, options_page, params_text, parse_params, parse_steps, rename_preset,
+                            save, steps_text)
 
 UNCHANGED = {"new_tab": "preset", "review_tab": "preset"}
 
@@ -125,3 +126,147 @@ def test_bad_values_save_nothing(col):
         options_page(col, 424242)
     with pytest.raises(ValueError, match="Filtered"):
         options_page(col, col.decks.new_filtered("Cram"))
+
+
+def history(col, did, notes=30):
+    """Cards in the deck with a few months of reviews in Anki's log."""
+    import random
+    import time
+    rnd, start, rows = random.Random(1), int(time.time() * 1000) - 200 * 86400_000, []
+    for i in range(notes):
+        n = col.new_note(col.models.by_name("Basic"))
+        n["Front"] = f"history {did} {i}"
+        col.add_note(n, did)
+        cid, day, ivl = n.card_ids()[0], 0, 1
+        for k in range(5):
+            ease = 3 if k == 0 or rnd.random() < .85 else 1
+            rows.append((start + i * 7919 + day * 86400_000 + rnd.randrange(5000_000), cid, -1, ease, ivl, ivl, 2500, 5000, 0 if k == 0 else 1))
+            ivl = max(1, int(ivl * 2.4)) if ease == 3 else 1
+            day += ivl
+        card = col.get_card(cid)
+        card.type = card.queue = 2
+        card.ivl, card.due = ivl, col.sched.today + 1
+        col.update_card(card)
+    col.db.executemany("insert or ignore into revlog values (?,?,?,?,?,?,?,?,?)", rows)
+
+
+FSRS = {**UNCHANGED, "fsrs": "on", "retention_tab": "preset"}
+
+
+def test_optimize_offers_parameters_and_save_stores_them(col):
+    did = _did(col)
+    history(col, did)
+    before = _config(col)
+    out = optimize(col, did, None, "")
+    params = parse_params(out["params"])
+    assert len(params) == 21 and "120 reviews" in out["message"] and "Save" in out["message"]
+    assert _config(col) == before  # only offered
+    save(col, did, {**FSRS, "fsrs_params": out["params"]})
+    stored = list(_config(col).fsrs_params_6)
+    assert stored == pytest.approx(params, abs=1e-4)
+    assert col.db.scalar("select count() from cards where data like '%\"s\":%'") > 0  # Anki worked out each card's memory
+    assert f">{out['params']}</textarea>" in options_page(col, did)
+    save(col, did, {**FSRS, "fsrs_params": params_text(stored)})
+    assert list(_config(col).fsrs_params_6) == stored  # not edited: not even rounded
+
+
+def test_optimize_again_says_when_nothing_is_better(col):
+    did = _did(col)
+    history(col, did)
+    first = optimize(col, did, None, "")["params"]
+    again = optimize(col, did, None, first)
+    assert again["params"] == first and "already the best" in again["message"]
+
+
+@pytest.mark.parametrize("name", ['Odd "q" * _ \\ : x', "Odd * _ \\ : (x)", "日本語"])
+def test_optimize_needs_reviews_of_that_preset(col, name):
+    with pytest.raises(ValueError, match="no reviews"):
+        optimize(col, _did(col), None, "")
+    history(col, _did(col))
+    odd = make_preset(col, name)
+    with pytest.raises(ValueError, match="no reviews"):
+        optimize(col, _did(col, "Kaishi"), odd, "")
+    save(col, _did(col), {**FSRS, "preset": str(odd)})
+    assert "120 reviews" in optimize(col, _did(col), odd, "")["message"]
+
+
+def test_optimize_leaves_out_suspended_cards_and_old_reviews(col):
+    did = _did(col)
+    history(col, did)
+    cards = col.find_cards("history")
+    col.sched.suspend_cards(cards[:10])
+    assert "80 reviews" in optimize(col, did, None, "")["message"]
+    data, conf = load(col, did)
+    conf.config.ignore_revlogs_before_date = "2999-01-01"
+    from anki.deck_config_pb2 import UpdateDeckConfigsRequest
+    col.decks.update_deck_configs(UpdateDeckConfigsRequest(target_deck_id=did, configs=[conf], fsrs=True))
+    with pytest.raises(ValueError, match="no reviews"):
+        optimize(col, did, None, "")
+
+
+def test_parameters_are_checked(col):
+    good = ", ".join(["0.5"] * 21)
+    assert parse_params("") == [] and len(parse_params(good)) == 21 and len(parse_params(good.replace(",", " "))) == 21
+    for bad in ("1, 2", "x", ", ".join(["nan"] * 21), ", ".join(["inf"] * 21)):
+        with pytest.raises(ValueError, match="parameters"):
+            save(col, _did(col), {**FSRS, "fsrs_params": bad})
+    save(col, _did(col), {**FSRS, "fsrs_params": good})
+    save(col, _did(col), {**FSRS, "fsrs_params": ""})  # back to Anki's defaults
+    assert not _config(col).fsrs_params_6
+
+
+def test_presets_new_copy_rename(col):
+    did = _did(col)
+    save(col, did, {**UNCHANGED, "new_preset": "7"})
+    scm = col.db.scalar("select scm from col")
+    new, copy = make_preset(col, "  Fresh  start "), make_preset(col, "Copied", 1)
+    presets = {c.config.id: c.config for c in load(col, did)[0].all_config}
+    assert presets[new].name == "Fresh start" and presets[new].config.new_per_day == 20
+    assert presets[copy].name == "Copied" and presets[copy].config.new_per_day == 7
+    assert load(col, did)[1].id == 1  # the deck moves only on Save
+    rename_preset(col, copy, "Renamed")
+    rename_preset(col, copy, "Renamed")  # its own name is fine
+    assert load(col, did, copy)[1].name == "Renamed" and load(col, did, copy)[1].config.new_per_day == 7
+    for blank in ("", "   "):
+        with pytest.raises(ValueError, match="Type a name"):
+            make_preset(col, blank)
+    with pytest.raises(ValueError, match="already a preset"):
+        make_preset(col, "fresh start")
+    with pytest.raises(ValueError, match="already a preset"):
+        rename_preset(col, copy, "Default")
+    for act in (lambda: rename_preset(col, 12345, "x"), lambda: make_preset(col, "x", 12345)):
+        with pytest.raises(ValueError, match="gone"):
+            act()
+    assert col.db.scalar("select scm from col") == scm  # none of this needs a full sync
+
+
+def test_preset_and_optimize_pages(settings, sync_server, tmp_path):
+    from starlette.testclient import TestClient
+    from server.app import create_app
+    from tests.test_server_app import _upload
+    ids = {}
+
+    def build(col):
+        ids["did"] = col.decks.id("Deck")
+        history(col, ids["did"])
+    _upload(settings, tmp_path, build)
+    c = TestClient(create_app(settings))
+    url = f"/settings/deck/{ids['did']}"
+    assert c.post(url + "/optimize", json={"params": ""}).status_code == 401
+    assert c.post(url + "/preset", data={}, follow_redirects=False).headers["location"] == "/login"
+    c.post("/login", data={"username": "dev", "password": "pw"})
+    r = c.post(url + "/optimize", json={"preset": 1, "params": ""})
+    assert r.status_code == 200 and len(r.json()["params"].split(",")) == 21
+    assert c.post(url + "/optimize", json={"preset": 12345, "params": ""}).status_code == 400
+    for bad in ({}, {"preset": "1", "params": ""}, {"preset": 1, "params": 3}, {"preset": True, "params": ""}):
+        assert c.post(url + "/optimize", json=bad).status_code == 400
+    assert c.post("/settings/deck/12345/optimize", json={"preset": 1, "params": ""}).status_code == 400
+
+    r = c.post(url + "/preset", data={"action": "copy", "preset": "1", "name": "A <b>"})
+    assert "Made A &lt;b&gt;." in r.text and "Save to move this deck to this preset." in r.text and "<b>." not in r.text
+    r = c.post(url + "/preset", data={"action": "rename", "preset": "1", "name": "Main"})
+    assert "Renamed to Main." in r.text
+    r = c.post(url + "/preset", data={"action": "new", "preset": "1", "name": "main"})
+    assert r.status_code == 400 and "already a preset" in r.text
+    assert c.post(url + "/preset", data={"action": "nope", "preset": "1", "name": "x"}).status_code == 400
+    assert c.post("/settings/deck/12345/preset", data={"action": "new", "name": "y"}).status_code == 404

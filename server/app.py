@@ -10,6 +10,7 @@ import re
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlencode
 
 from anki.errors import SearchError, SyncError, SyncErrorKind
 from itsdangerous import BadSignature, URLSafeTimedSerializer
@@ -39,7 +40,7 @@ from .importdeck import (Busy, DeckImportError, Jobs, add_deck, check_url, clear
                          temp_path, validate)
 from .manage import delete_deck, manage_page, more_today, set_hidden
 from .note import Warn, draft as draft_note, edit as edit_note, read as read_note
-from .options import options_page, save as save_options
+from .options import make_preset, optimize, options_page, rename_preset, save as save_options
 from .stats import stats_page
 from .sync import SyncConflict, login, sync
 
@@ -555,6 +556,50 @@ def create_app(settings: Settings) -> Starlette:
             return RedirectResponse(f"/settings/deck/{did}?msg=Saved.", status_code=303)
         return HTMLResponse(inner_page(user, "Deck options", out), status_code=status)
 
+    def api_optimize(col, body, request):
+        preset, params = body.get("preset"), body.get("params")
+        if type(preset) is not int or not isinstance(params, str):
+            return JSONResponse({"error": "bad preset"}, status_code=400)
+        try:
+            return optimize(col, request.path_params["did"], preset, params)
+        except ValueError as e:
+            return JSONResponse({"error": str(e)}, status_code=400)
+
+    async def deck_preset(request: Request):
+        """Make, copy or rename a preset from a deck's options page."""
+        user = signed_in(request)
+        if not user:
+            return RedirectResponse("/login", status_code=303)
+        did, form = request.path_params["did"], await request.form()
+        action, name, preset = (str(form.get(k, "")) for k in ("action", "name", "preset"))
+        shown = int(preset) if preset.isdecimal() else 0
+
+        def run():
+            with store.open_col(user) as col:
+                try:
+                    if action in ("new", "copy"):
+                        to = make_preset(col, name[:100], shown if action == "copy" else None)
+                        done = f"Made {' '.join(name.split())}."
+                    elif action == "rename":
+                        rename_preset(col, shown, name[:100])
+                        to, done = shown, f"Renamed to {' '.join(name.split())}."
+                    else:
+                        raise ValueError("Unknown action.")
+                except ValueError as e:
+                    try:
+                        return 400, options_page(col, did, error=str(e))
+                    except ValueError:  # the deck itself is gone
+                        return 404, manage_page(col, error=str(e))
+            try:
+                sync(store, settings, user)
+            except Exception:  # offline or conflict: the change syncs later
+                log.exception("sync after preset change failed for %s", user)
+            return 303, urlencode({"preset": to, "msg": done})
+        status, out = await run_in_threadpool(run)
+        if status == 303:
+            return RedirectResponse(f"/settings/deck/{did}?{out}", status_code=303)
+        return HTMLResponse(inner_page(user, "Deck options", out), status_code=status)
+
     jobs = Jobs()
     clear_temp(settings)
 
@@ -622,6 +667,8 @@ def create_app(settings: Settings) -> Starlette:
             Route("/settings", settings_page, methods=["GET", "POST"]),
             Route("/settings/deck/{did:int}", deck_options, methods=["GET", "POST"]),
             Route("/settings/deck/{did:int}/export", deck_export),
+            Route("/settings/deck/{did:int}/optimize", api(api_optimize), methods=["POST"]),
+            Route("/settings/deck/{did:int}/preset", deck_preset, methods=["POST"]),
             Route("/settings/import", deck_import, methods=["GET", "POST"]),
             Route("/decks", lambda r: RedirectResponse("/settings", status_code=301)),  # its old address
             Route("/study/deck/{did:int}", study_deck),

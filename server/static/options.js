@@ -5,7 +5,7 @@
   // A hidden field is disabled too, so it's neither checked nor sent.
   const show = (el, on) => {
     el.hidden = !on;
-    for (const x of el.matches("input") ? [el] : el.querySelectorAll("input, select")) x.disabled = !on;
+    for (const x of el.matches("input") ? [el] : el.querySelectorAll("input, select, textarea")) x.disabled = !on;
   };
   // Sort orders that add nothing to a random gather order, by gather order, as in Anki.
   const REDUNDANT = { 3: ["2", "3"], 4: ["2", "3", "4"] };
@@ -23,6 +23,23 @@
     for (const o of sort.options) o.disabled = off.includes(o.value);
     if (sort.selectedOptions[0].disabled) sort.value = "0";
   }
+
+  const optimize = document.getElementById("optimize"), said = document.getElementById("optimized");
+  optimize.addEventListener("click", async () => {
+    optimize.disabled = true;
+    said.textContent = "Optimizing… this can take a minute.";
+    try {
+      const r = await fetch(`${location.pathname}/optimize`, { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ preset: Number(preset.value), params: f.fsrs_params.value }) });
+      if (r.status === 401) { location.href = "/login"; return; }
+      const out = await r.json();
+      if (out.params) { f.fsrs_params.value = out.params; changed(); }
+      said.textContent = out.message || out.error;
+    } catch (e) {
+      console.error(e);
+      said.textContent = "Something went wrong. Try again.";
+    } finally { optimize.disabled = false; }
+  });
 
   refresh();
   const start = state();

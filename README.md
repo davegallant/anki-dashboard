@@ -29,8 +29,8 @@ illustrations by [Irasutoya](https://www.irasutoya.com/).
 - **Browse:** find cards with Anki's search (`tag:verb`, `is:due`), look at both
   sides, edit their notes and suspend them. Select several to suspend, flag, tag,
   move or delete them together, with undo. Adding notes stays in desktop Anki.
-- **Stats:** reviews and upcoming cards over a month or year, retention, your
-  streak and card counts, for everything or one deck.
+- **Stats:** reviews and upcoming cards over a month or year, a calendar, retention,
+  answer buttons, hours, intervals and ease or FSRS memory, for everything or one deck.
 - **Settings:** add a shared deck from a direct `.apkg` link (such as a GitHub
   release download) or an uploaded file; create, rename, export,
   hide or delete a deck; rebuild or empty a filtered one.
@@ -38,7 +38,8 @@ illustrations by [Irasutoya](https://www.irasutoya.com/).
   or internal addresses are refused.
 - **Deck options:** each deck's Options in Settings, laid out like desktop Anki's:
   daily limits, new cards, lapses, display order, FSRS and burying, with
-  presets. Creating presets and optimizing FSRS stay in desktop Anki.
+  presets to make, copy and rename. Optimize fits FSRS to your reviews.
+  Deleting presets stays in desktop Anki, because it forces a full sync.
 - **Reminders (optional):** a daily message listing each deck with
   cards due, through [Apprise](https://github.com/caronc/apprise): ntfy, Gotify,
   Discord, Telegram, email and many more.

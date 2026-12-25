@@ -955,6 +955,31 @@ def test_rename_and_export_from_settings(page):
     pw.expect(page.locator(".msg")).to_have_text("Renamed to Talking.")
 
 
+def test_optimize_and_presets(page):
+    page.goto("/settings")
+    page.locator(".row", has_text="Later").get_by_role("link", name="Options").click()
+    page.check("[name=fsrs]")
+    page.click("#optimize")
+    pw.expect(page.locator("#optimized")).to_contain_text("no reviews to learn from")
+    fitted = ", ".join(["0.5000"] * 21)
+    page.route("**/optimize", lambda r: r.fulfill(json={"params": fitted, "message": "Fitted to 9 reviews."}))
+    page.click("#optimize")
+    pw.expect(page.locator("#optimized")).to_have_text("Fitted to 9 reviews.")
+    pw.expect(page.locator("[name=fsrs_params]")).to_have_value(fitted)
+    pw.expect(page.get_by_role("button", name="Save")).to_be_enabled()
+    page.unroute("**/optimize")
+    page.uncheck("[name=fsrs]")
+    pw.expect(page.locator("#optimize")).to_be_hidden()
+    page.on("dialog", lambda d: d.accept())  # the changes above aren't saved
+    page.fill(".presets [name=name]", "Easy going")
+    page.click(".presets button:has-text('New')")
+    pw.expect(page.locator(".msg")).to_have_text("Made Easy going.")
+    pw.expect(page.locator("#preset option:checked")).to_contain_text("Easy going")
+    page.get_by_role("button", name="Save").click()
+    pw.expect(page.locator(".msg")).to_have_text("Saved.")
+    pw.expect(page.locator("#preset option:checked")).to_contain_text("Easy going (used by 1 deck)")
+
+
 def test_deck_options(page):
     page.goto("/settings")
     page.locator(".row", has_text="Errors").get_by_role("link", name="Options").click()

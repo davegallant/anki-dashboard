@@ -87,3 +87,84 @@ def test_stats_page_needs_sign_in(settings):
     assert 'href="/stats"' in c.post("/login", data={"username": "dev", "password": "pw"}).text
     assert c.get("/stats").status_code == 200  # no cards yet
     assert c.get("/stats?deck=abc&range=year").status_code == 200
+
+
+def _chart(page, title):
+    """One chart's HTML, or None when it isn't there."""
+    return next((s for s in page.split("<section") if f"<h2>{title}</h2>" in s), None)
+
+
+def test_graphs_without_data_are_left_out(col):
+    page = stats_page(col, None, "month")
+    for title in ("Calendar", "Answer buttons", "Hourly breakdown", "Intervals", "Ease", "Difficulty", "Stability", "Retrievability"):
+        assert _chart(page, title) is None, title
+    assert "4 added" in _chart(page, "Added")
+
+
+def test_calendar_has_every_day_of_the_past_year(col):
+    a = col.find_cards("deck:French")[0]
+    for days in (0, 0, 3, 200):
+        _review(col, a, days, 3)
+    days = collect(col, None, "month")["calendar"]
+    assert len(days) == 365 and days[-1][1] == 2 and days[-4][1] == 1 and sum(n for _, n in days) == 4
+    assert (days[-1][0] - days[0][0]).days == 364
+    page = _chart(stats_page(col, None, "month"), "Calendar")
+    assert page.count("<i ") >= 365 and "2 reviews" in page and "reviewed on 3 days" in page.lower()
+
+
+def test_answer_buttons_and_hours(col):
+    a = col.find_cards("deck:French")[0]
+    for days, ease in ((1, 3), (2, 1), (3, 3), (4, 4), (90, 2)):
+        _review(col, a, days, ease)
+    s = collect(col, None, "month")
+    assert dict(s["buttons"]) == {"Learning": [0, 0, 0, 0], "Young": [0, 0, 0, 0], "Mature": [1, 0, 2, 1]}
+    assert dict(collect(col, None, "year")["buttons"])["Mature"] == [1, 1, 2, 1]
+    assert len(s["hours"]) == 24 and sum(t for t, _ in s["hours"]) == 4 and sum(c for _, c in s["hours"]) == 3
+    page = stats_page(col, None, "month")
+    buttons = _chart(page, "Answer buttons")
+    assert "Mature" in buttons and "75% correct" in buttons and "Young" not in buttons.split("<details")[0]
+    assert "% correct" in _chart(page, "Hourly breakdown")
+
+
+def test_card_histograms(col):
+    for cid, ivl, ease in zip(col.find_cards(""), (1, 5, 40, 800), (2500, 2500, 1300, 2700)):
+        card = col.get_card(cid)
+        card.type = card.queue = 2
+        card.ivl, card.due, card.factor = ivl, col.sched.today + 1, ease
+        col.update_card(card)
+    s = collect(col, None, "month")
+    assert [(b.label, b.value) for b in s["intervals"] if b.value] == [("1d", 1), ("4–7d", 1), ("1–2mo", 1), ("2y+", 1)]
+    assert [(b.label, b.value) for b in s["ease"]] == [("130%", 1), *((f"{p}%", 0) for p in range(140, 250, 10)),
+                                                      ("250%", 2), ("260%", 0), ("270%", 1)]
+    assert s["difficulty"] is s["stability"] is s["retrievability"] is None
+
+
+def test_fsrs_histograms_replace_ease(col):
+    from tests.test_server_options import history
+    did = col.decks.id("French::Verbs")
+    history(col, did)
+    from server.options import save
+    save(col, did, {"new_tab": "preset", "review_tab": "preset", "fsrs": "on"})
+    s = collect(col, did, "month")
+    assert s["ease"] is None
+    cards = len(col.find_cards("deck:French::Verbs"))
+    for name in ("difficulty", "stability", "retrievability"):
+        assert sum(b.value for b in s[name]) > 0 and sum(b.value for b in s[name]) <= cards, name
+    assert len(s["difficulty"]) == len(s["retrievability"]) == 10 and s["difficulty"][0].label == "0–9%"
+    page = stats_page(col, did, "month")
+    assert _chart(page, "Ease") is None and all(_chart(page, t) for t in ("Difficulty", "Stability", "Retrievability"))
+
+
+def test_every_interval_has_one_bucket():
+    from server.stats import DAY_BUCKETS, _day_bars
+    assert [b.value for b in _day_bars({d: 1 for d in range(0, 1000)})] == [
+        2, 2, 4, 7, 16, 30, 122, 183, 365, 269]
+    assert len(DAY_BUCKETS) == 10
+
+
+def test_one_huge_day_does_not_wash_out_the_calendar():
+    from datetime import timedelta
+    from server.stats import _calendar
+    days = [(date(2026, 1, 1) + timedelta(days=i), n) for i, n in enumerate([0, 10, 20, 30, 40] * 10 + [1000])]
+    page = _calendar(days).split('<div class="ends">')[0]
+    assert [page.count(f'class="l{i}"') for i in range(5)] == [10, 10, 10, 10, 11]

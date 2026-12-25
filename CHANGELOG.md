@@ -9,6 +9,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- More graphs in Stats: a review calendar, answer buttons, hours of the day, added
+  cards, intervals and ease, or difficulty, stability and retrievability with FSRS.
+- Optimize FSRS for a preset in deck options. It shows the new parameters before
+  you save them.
+- Make, copy and rename presets in deck options.
 - Settings creates decks, and each deck's ⋯ there renames, moves or exports it as an
   `.apkg`, with or without your progress. Filtered decks can be rebuilt and emptied.
 - Subdecks fold away on the deck list, in step with desktop Anki. Decks collapsed
