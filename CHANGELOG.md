@@ -9,6 +9,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Settings creates decks, and each deck's ⋯ there renames, moves or exports it as an
+  `.apkg`, with or without your progress. Filtered decks can be rebuilt and emptied.
+- Subdecks fold away on the deck list, in step with desktop Anki. Decks collapsed
+  there now start folded here.
 - Change many cards at once in Browse: Select, then suspend, unsuspend, flag, tag,
   move or delete them. Undo takes back the last of these until the next sync.
 - Edit a note's fields and tags while reviewing or in Browse (E), with a preview of

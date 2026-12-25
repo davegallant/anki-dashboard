@@ -8,6 +8,7 @@ import re
 import time
 
 from anki.collection import Collection
+from anki.decks import DEFAULT_DECK_ID
 from anki.errors import InvalidInput
 from anki.scheduler.v3 import CardAnswer
 from anki.scheduler_pb2 import QueuedCards
@@ -131,23 +132,29 @@ def undo(col: Collection) -> bool:
     return True
 
 
-def other_decks(col: Collection, include_hidden: bool = False) -> list[dict]:
+def other_decks(col: Collection, include_hidden: bool = False, include_empty: bool = False) -> list[dict]:
     """Every deck with cards, in Anki's tree order. Counts are Anki's own
-    (with daily limits), so a parent includes its subdecks."""
+    (with daily limits), so a parent includes its subdecks. `folded` is Anki's
+    collapsed state, for decks with subdecks here; `under_fold` ones are inside one."""
     from .manage import hidden_ids
     hidden = hidden_ids(col)
     out: list[dict] = []
 
-    def walk(node, depth: int, under_hidden: bool = False) -> None:
+    def walk(node, depth: int, under_hidden: bool = False, under_fold: bool = False) -> None:
         for child in node.children:
-            if col.decks.card_count(col.decks.deck_and_child_ids(child.deck_id), include_subdecks=False) == 0:
-                continue  # an empty Default
+            if ((not include_empty or (child.deck_id == DEFAULT_DECK_ID and not child.children))
+                    and col.decks.card_count(col.decks.deck_and_child_ids(child.deck_id), include_subdecks=False) == 0):
+                continue  # Anki leaves out an empty Default too
             is_hidden = under_hidden or child.deck_id in hidden
             if is_hidden and not include_hidden:
                 continue
-            out.append({"id": child.deck_id, "name": child.name, "depth": depth, "hidden": is_hidden,
-                        "new": child.new_count, "learn": child.learn_count, "review": child.review_count})
-            walk(child, depth + 1, is_hidden)
+            deck = {"id": child.deck_id, "name": child.name, "depth": depth, "hidden": is_hidden, "under_fold": under_fold,
+                        "new": child.new_count, "learn": child.learn_count, "review": child.review_count}
+            out.append(deck)
+            before = len(out)
+            walk(child, depth + 1, is_hidden, under_fold or child.collapsed)
+            deck["parent"] = len(out) > before
+            deck["folded"] = deck["parent"] and child.collapsed
 
     walk(col.sched.deck_due_tree(), 0)
     return out
@@ -270,13 +277,38 @@ DECK_PAGE = """<style>
 .decks .head {{ color: var(--sh-mute, #8a7a70); font-size: 14px; }}
 .decks .deck {{ background: var(--sh-card, #fff); border-radius: 14px; margin: 6px 0; text-decoration: none; color: inherit;
   box-shadow: 0 1px 3px rgba(0,0,0,.08); }}
+.decks .line {{ position: relative; }} .decks .line[hidden] {{ display: none; }}
+.decks .fold {{ position: absolute; top: 0; bottom: 0; width: 34px; padding: 0; border: 0; background: none; color: var(--sh-mute, #8a7a70);
+  font: inherit; font-size: 15px; }}
 .decks .name {{ flex: 1; }}
 .decks .n {{ width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }}
 .decks .new {{ color: #1f6fd1; }} .decks .learn {{ color: #d14b1f; }} .decks .due {{ color: #2fb67c; }}
 .decks .n.zero {{ color: var(--sh-mute, #8a7a70); opacity: .45; }}
 .decks .studied {{ text-align: center; margin: 28px 0 0; font-size: 16px; color: var(--sh-mute, #8a7a70); }}
 </style>
-<div class="decks">{rows}</div>"""
+<div class="decks">{rows}</div>{script}"""
+
+
+# Not passed through str.format, so braces are single.
+FOLD_SCRIPT = """<script>
+document.querySelector(".decks").addEventListener("click", async (e) => {
+  const b = e.target.closest(".fold");
+  if (!b) return;
+  const folded = b.getAttribute("aria-expanded") === "true";
+  b.setAttribute("aria-expanded", String(!folded));
+  b.textContent = folded ? "▸" : "▾";
+  let inside = Infinity;  // the depth below which rows are folded away
+  for (const line of document.querySelectorAll(".decks .line")) {
+    const depth = Number(line.dataset.depth), fold = line.querySelector(".fold");
+    line.hidden = depth > inside;
+    if (line.hidden) continue;
+    inside = fold && fold.getAttribute("aria-expanded") === "false" ? depth : Infinity;
+  }
+  const r = await fetch("/api/decks/fold", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ did: Number(b.value), folded }) }).catch(() => null);
+  if (r && r.status === 401) location.href = "/login";
+});
+</script>"""
 
 
 def studied_today(col: Collection) -> str:
@@ -289,11 +321,22 @@ def deck_list_html(decks: list[dict], studied: str = "") -> str:
     """Home: every deck, like Anki's deck list, with its "Studied … today" line below."""
     def n(value: int, cls: str) -> str:
         return f'<span class="n {cls}{" zero" if value == 0 else ""}">{value}</span>'
+    parents = any(d.get("parent") for d in decks)
+    pad = 34 if parents else 16  # room for the arrows
+
+    def arrow(d: dict) -> str:
+        if not d.get("parent"):
+            return ""
+        label = html.escape(f"Subdecks of {d['name']}", quote=True)
+        return (f'<button type="button" class="fold" value="{d["id"]}" style="left:{d["depth"] * 24}px" aria-label="{label}" '
+                f'aria-expanded="{"false" if d["folded"] else "true"}">{"▸" if d["folded"] else "▾"}</button>')
     rows = "".join(
-        f'<a class="deck" href="/study/deck/{d["id"]}" style="padding-left:{16 + d["depth"] * 24}px">'
+        f'<div class="line"{" hidden" if d.get("under_fold") else ""} data-depth="{d["depth"]}">'
+        f'<a class="deck" href="/study/deck/{d["id"]}" style="padding-left:{pad + d["depth"] * 24}px">'
         f'<span class="name">{html.escape(d["name"])}</span>'
-        f'{n(d["new"], "new")}{n(d["learn"], "learn")}{n(d["review"], "due")}</a>'
+        f'{n(d["new"], "new")}{n(d["learn"], "learn")}{n(d["review"], "due")}</a>{arrow(d)}</div>'
         for d in decks)
     head = ('<div class="head"><span class="name">Deck</span><span class="n">New</span>'
             '<span class="n">Learn</span><span class="n">Due</span></div>') if decks else ""
-    return DECK_PAGE.format(rows=head + rows + (f'<p class="studied">{html.escape(studied)}</p>' if studied else ""))
+    return DECK_PAGE.format(rows=head + rows + (f'<p class="studied">{html.escape(studied)}</p>' if studied else ""),
+                            script=FOLD_SCRIPT if parents else "")

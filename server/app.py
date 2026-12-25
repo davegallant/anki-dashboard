@@ -14,6 +14,7 @@ from pathlib import Path
 from anki.errors import SearchError, SyncError, SyncErrorKind
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 from starlette.applications import Starlette
+from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware import Middleware
 from starlette.middleware.sessions import SessionMiddleware
@@ -31,6 +32,7 @@ from .settings import Settings
 from .theme import HEAD as THEME_HEAD, TOGGLE
 from .cardinfo import card_info
 from .customstudy import start as start_study, study_tags
+from . import deckadmin
 from .decks import (MARKED, answer, bury, bury_note, card_sides, compare_typed, deck_list_html, next_card, other_decks, reset, set_due,
                     set_flag, set_marked, studied_today, suspend, suspend_note, undo)
 from .importdeck import (Busy, DeckImportError, Jobs, add_deck, check_url, clear_temp, receive,
@@ -376,6 +378,16 @@ def create_app(settings: Settings) -> Starlette:
         card_or_404(col, cid)
         return {"html": compare_typed(col, cid, typed[:2000])}
 
+    def api_deck_fold(col, body, request):
+        did, folded = body.get("did"), body.get("folded")
+        if type(did) is not int or not isinstance(folded, bool):
+            return JSONResponse({"error": "bad deck"}, status_code=400)
+        try:
+            deckadmin.fold(col, did, folded)
+        except ValueError as e:
+            return JSONResponse({"error": str(e)}, status_code=404)
+        return {"ok": True}
+
     def api_deck_more(col, body, request):
         did = body.get("did")
         if not isinstance(did, int):
@@ -459,6 +471,21 @@ def create_app(settings: Settings) -> Starlette:
                     except ValueError as e:
                         return 400, manage_page(col, error=str(e))
                     done = "Deleted."
+                elif action in ("create", "rename", "rebuild", "empty"):
+                    name = str(form.get("name", ""))[:200]
+                    try:
+                        if action == "create":
+                            done = f"Made {deckadmin.create(col, name)}."
+                        elif action == "rename":
+                            done = f"Renamed to {deckadmin.rename(col, did, name)}."
+                        elif action == "rebuild":
+                            n = deckadmin.rebuild(col, did)
+                            done = f"Rebuilt with {n:,} card{'' if n == 1 else 's'}." if n else "Rebuilt, but no cards match its search now."
+                        else:
+                            deckadmin.empty(col, did)
+                            done = "Emptied."
+                    except ValueError as e:
+                        return 400, manage_page(col, error=str(e))
                 else:
                     return 400, manage_page(col, error="Unknown action.")
             try:
@@ -471,6 +498,29 @@ def create_app(settings: Settings) -> Starlette:
             from urllib.parse import quote
             return RedirectResponse(f"/settings?msg={quote(out)}" if out else "/settings", status_code=303)
         return HTMLResponse(settings_html(user, out), status_code=status)
+
+    async def deck_export(request: Request):
+        user = signed_in(request)
+        if not user:
+            return RedirectResponse("/login", status_code=302)
+        did, path = request.path_params["did"], temp_path(settings, user)
+
+        def run():
+            with store.open_col(user) as col:
+                try:
+                    deckadmin.export(col, did, path, request.query_params.get("progress") == "1")
+                    return 200, deckadmin.file_name(col, did)
+                except ValueError as e:
+                    return 404, manage_page(col, error=str(e))
+        try:
+            status, out = await run_in_threadpool(run)
+        except BaseException:
+            path.unlink(missing_ok=True)
+            raise
+        if status != 200:
+            return HTMLResponse(settings_html(user, out), status_code=status)
+        return FileResponse(path, filename=out, media_type="application/octet-stream", headers={"Cache-Control": "no-store"},
+                            background=BackgroundTask(path.unlink, missing_ok=True))
 
     async def deck_options(request: Request):
         user = signed_in(request)
@@ -571,6 +621,7 @@ def create_app(settings: Settings) -> Starlette:
             Route("/browse", browse),
             Route("/settings", settings_page, methods=["GET", "POST"]),
             Route("/settings/deck/{did:int}", deck_options, methods=["GET", "POST"]),
+            Route("/settings/deck/{did:int}/export", deck_export),
             Route("/settings/import", deck_import, methods=["GET", "POST"]),
             Route("/decks", lambda r: RedirectResponse("/settings", status_code=301)),  # its old address
             Route("/study/deck/{did:int}", study_deck),
@@ -587,6 +638,7 @@ def create_app(settings: Settings) -> Starlette:
             Route("/api/cards/action", api(api_card_action), methods=["POST"]),
             Route("/api/decks/undo", api(api_deck_undo), methods=["POST"]),
             Route("/api/decks/typed", api(api_deck_typed), methods=["POST"]),
+            Route("/api/decks/fold", api(api_deck_fold), methods=["POST"]),
             Route("/api/decks/more", api(api_deck_more), methods=["POST"]),
             Route("/api/sync", api_sync, methods=["POST"]),
             Route("/media/{name}", media_file),

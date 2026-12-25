@@ -137,12 +137,27 @@ PAGE = """<style>
 .settings .msg {{ background: #e3f6ec; color: #1d5e3f; padding: 10px 14px; border-radius: 14px; }}
 .settings .err {{ background: #fde3e6; color: #8a1f2d; padding: 10px 14px; border-radius: 14px; }}
 :root.dark .settings .msg {{ background: #1f4434; color: #b8f0d4; }} :root.dark .settings .err {{ background: #4a2328; color: #ffc9cf; }}
+.settings form.line {{ display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; }}
+.settings form.line input:not([type=checkbox]) {{ flex: 1 1 160px; min-width: 0; width: auto; }} .settings form.line label {{ flex: 1 1 160px; font-size: 15px; }}
+.settings form.line input[type=checkbox] {{ width: auto; }}
+.settings .panel {{ flex-basis: 100%; display: flex; flex-direction: column; gap: 10px; padding-top: 10px; border-top: 1px solid var(--sh-line); }}
+.settings .panel[hidden] {{ display: none; }}
 .settings .note {{ color: var(--sh-mute); font-size: 14px; }}
 </style>
 <main class="settings"><h1>⚙️ Settings</h1>{notice}{importer}
 <h2>Decks</h2>{others}
+<div class="row"><form method="post" action="/settings" class="line"><input type="hidden" name="action" value="create">
+<input name="name" placeholder="New deck" aria-label="New deck" maxlength="200" autocomplete="off" required><button class="add">Create</button></form></div>
+<p class="note">Use :: for a subdeck, such as Languages::Spanish.</p>
 <p class="note">Hiding only changes this web app. Deleting a deck erases its cards and
 progress on every device, except for a custom study session or other filtered deck, whose cards go back to their decks.</p>
+<script>
+document.querySelectorAll(".settings .more").forEach((b) => b.addEventListener("click", () => {{
+  const open = b.getAttribute("aria-expanded") !== "true";
+  b.setAttribute("aria-expanded", open);
+  document.getElementById(b.getAttribute("aria-controls")).hidden = !open;
+}}));
+</script>
 </main>"""
 
 
@@ -158,18 +173,33 @@ def _button(action: str, field: str, value, label: str, cls: str = "") -> str:
             f'<input type="hidden" name="{field}" value="{value}"><button class="{cls}">{label}</button></form>')
 
 
+def _panel(d: dict, name: str, filtered: bool) -> str:
+    """What a deck's ⋯ button opens."""
+    import html as h
+    session = (f'<div>{_button("rebuild", "did", d["id"], "Rebuild")} {_button("empty", "did", d["id"], "Empty")} '
+               '<small>Fill it again from its search, or send its cards back to their decks.</small></div>') if filtered else ""
+    return (f'<div class="panel" id="more{d["id"]}" hidden>{session}'
+            f'<form method="post" action="/settings" class="line"><input type="hidden" name="action" value="rename">'
+            f'<input type="hidden" name="did" value="{d["id"]}"><input name="name" value="{h.escape(name, quote=True)}" aria-label="Name" '
+            f'maxlength="200" autocomplete="off" required><button>Rename</button></form>'
+            f'<form action="/settings/deck/{d["id"]}/export" class="line"><label><input type="checkbox" name="progress" value="1" autocomplete="off"> '
+            f'With my progress and options</label><button>Export .apkg</button></form></div>')
+
+
 def manage_page(col: Collection, msg: str = "", error: str = "") -> str:
     import html as h
     from .decks import other_decks
     others = []
-    for d in other_decks(col, include_hidden=True):
+    for d in other_decks(col, include_hidden=True, include_empty=True):
         toggle = _button("show" if d["hidden"] else "hide", "did", d["id"], "Show" if d["hidden"] else "Hide")
         options = "" if col.decks.is_filtered(d["id"]) else f'<a class="tab" href="/settings/deck/{d["id"]}">Options</a>'
         question = (f"Delete {d['name']}? Its cards go back to their decks." if col.decks.is_filtered(d["id"])
                     else f"Erase {d['name']} and its progress?")
         others.append(f'<div class="row{" hidden" if d["hidden"] else ""}" style="margin-left:{d["depth"] * 20}px">'
                       f'<span class="name">{h.escape(d["name"])}</span>{options}{toggle}'
-                      f'{_erase_form("delete", "did", d["id"], question)}</div>')
+                      f'{_erase_form("delete", "did", d["id"], question)}'
+                      f'<button type="button" class="more" aria-expanded="false" aria-controls="more{d["id"]}" aria-label="More for {h.escape(d["name"], quote=True)}">⋯</button>'
+                      f'{_panel(d, col.decks.name(d["id"]), col.decks.is_filtered(d["id"]))}</div>')
     notice = (f'<p class="err">{h.escape(error)}</p>' if error else "") + (f'<p class="msg">{h.escape(msg)}</p>' if msg else "")
     return PAGE.format(notice=notice, importer=IMPORT_SECTION,
                        others="".join(others) or '<p class="note">No decks yet.</p>')

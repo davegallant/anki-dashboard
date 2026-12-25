@@ -912,6 +912,49 @@ def test_stats_filters_and_phone_layout(page):
     pw.expect(page.locator("#tip")).to_be_visible()
 
 
+def test_fold_subdecks_on_the_deck_list(page):
+    page.goto("/settings")
+    page.fill("input[name=name][placeholder='New deck']", "Folder::Inside")
+    page.click("button:has-text('Create')")
+    pw.expect(page.locator(".msg")).to_have_text("Made Folder::Inside.")
+    page.goto("/browse?q=undo12")
+    page.click("#select")
+    page.click(".cards button")
+    page.click("[data-ask=move]")
+    page.select_option("#bulkbox [name=target]", label="Folder › Inside")
+    page.click("#bulkbox [type=submit]")
+    _said(page, "Moved 1 card to Folder › Inside.")
+    page.goto("/")
+    inside, arrow = page.locator("a.deck:has-text('Inside')"), page.locator(".fold")
+    if arrow.get_attribute("aria-expanded") == "false":
+        arrow.click()
+    pw.expect(inside).to_be_visible()
+    with page.expect_response("**/api/decks/fold"):
+        arrow.click()
+    pw.expect(inside).to_be_hidden()
+    page.reload()
+    pw.expect(arrow).to_have_attribute("aria-expanded", "false")
+    pw.expect(inside).to_be_hidden()
+    arrow.click()
+    pw.expect(inside).to_be_visible()
+
+
+def test_rename_and_export_from_settings(page):
+    page.set_viewport_size({"width": 390, "height": 700})
+    page.goto("/settings")
+    row = page.locator(".settings .row", has=page.locator(".name", has_text="Speech"))
+    pw.expect(row.locator(".panel")).to_be_hidden()
+    row.locator(".more").click()
+    pw.expect(row.locator("input[name=name]")).to_have_value("Speech")
+    assert page.evaluate("document.documentElement.scrollWidth") <= 390
+    with page.expect_download() as download:
+        row.locator("button:has-text('Export')").click()
+    assert download.value.suggested_filename == "Speech.apkg"
+    row.locator("input[name=name]").fill("Talking")
+    row.locator("button:has-text('Rename')").click()
+    pw.expect(page.locator(".msg")).to_have_text("Renamed to Talking.")
+
+
 def test_deck_options(page):
     page.goto("/settings")
     page.locator(".row", has_text="Errors").get_by_role("link", name="Options").click()

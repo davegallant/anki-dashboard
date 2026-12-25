@@ -11,7 +11,7 @@ The Japanese cards shown are from [Kaishi 1.5k](https://github.com/donkuri/kaish
 illustrations by [Irasutoya](https://www.irasutoya.com/).
 
 - **Decks:** every deck with cards, with Anki's New / Learn / Due counts,
-  and how much you studied today.
+  and how much you studied today. Subdecks fold away, as in desktop Anki.
 - **Review:** Show answer (Space), then Again / Hard / Good / Easy (1–4).
   Undo (Ctrl+Z) takes back the last answer and R replays the audio.
   The ⋯ menu buries (-), suspends (@), flags, reschedules or resets the card,
@@ -32,7 +32,8 @@ illustrations by [Irasutoya](https://www.irasutoya.com/).
 - **Stats:** reviews and upcoming cards over a month or year, retention, your
   streak and card counts, for everything or one deck.
 - **Settings:** add a shared deck from a direct `.apkg` link (such as a GitHub
-  release download) or an uploaded file; hide a deck in this app; delete a deck.
+  release download) or an uploaded file; create, rename, export,
+  hide or delete a deck; rebuild or empty a filtered one.
   Added decks import in the background and sync, media included. Links to private
   or internal addresses are refused.
 - **Deck options:** each deck's Options in Settings, laid out like desktop Anki's:
