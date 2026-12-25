@@ -131,8 +131,8 @@ def test_bad_values_save_nothing(col):
 def history(col, did, notes=30):
     """Cards in the deck with a few months of reviews in Anki's log."""
     import random
-    import time
-    rnd, start, rows = random.Random(1), int(time.time() * 1000) - 200 * 86400_000, []
+    # Midway through Anki's day: near its 4 AM end, a review could land on the next one.
+    rnd, start, rows = random.Random(1), (col.sched.day_cutoff - 43200 - 200 * 86400) * 1000, []
     for i in range(notes):
         n = col.new_note(col.models.by_name("Basic"))
         n["Front"] = f"history {did} {i}"
