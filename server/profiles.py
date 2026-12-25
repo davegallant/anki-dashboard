@@ -20,6 +20,7 @@ NAME_RE = re.compile(r"^[A-Za-z0-9_.@-]{1,64}$")
 class ProfileStore:
     def __init__(self, settings: Settings):
         self.root = settings.data / "profiles"
+        self.endpoint = settings.sync_endpoint
         self.fernet = Fernet(settings.secret_key.encode())
         self._locks: dict[str, threading.Lock] = {}
         self._guard = threading.Lock()
@@ -46,7 +47,8 @@ class ProfileStore:
 
     def auth(self, user: str) -> SyncAuth:
         d = json.loads(self.fernet.decrypt((self._dir(user) / "auth").read_bytes()))
-        return SyncAuth(hkey=d["hkey"], endpoint=d["endpoint"])
+        # The configured server, not the stored address: the built-in one's port changes, and people move servers.
+        return SyncAuth(hkey=d["hkey"], endpoint=self.endpoint)
 
     def _lock(self, user: str) -> threading.Lock:
         with self._guard:

@@ -1,6 +1,6 @@
 # Anki Dashboard
 
-Review, edit and manage your Anki decks in the browser, on top of an [Anki sync server](https://docs.ankiweb.net/sync-server.html).
+Review, edit and manage your Anki decks in the browser, on top of an [Anki sync server](https://docs.ankiweb.net/sync-server.html): yours, or the built-in one.
 Sign in with a sync server account to see your decks like Anki's main screen,
 review them with Anki's own scheduler, and manage them. Everything goes
 through the sync server, so desktop Anki and AnkiDroid see the same progress.
@@ -9,6 +9,8 @@ through the sync server, so desktop Anki and AnkiDroid see the same progress.
 
 The Japanese cards shown are from [Kaishi 1.5k](https://github.com/donkuri/kaishi), with
 illustrations by [Irasutoya](https://www.irasutoya.com/).
+
+This is an unofficial project, not affiliated with or endorsed by Anki or AnkiWeb.
 
 - **Decks:** every deck with cards, with Anki's New / Learn / Due counts,
   and how much you studied today. Subdecks fold away, as in desktop Anki.
@@ -48,12 +50,14 @@ illustrations by [Irasutoya](https://www.irasutoya.com/).
 
 ## Why this one
 
-It adds a browser to the sync server you already run, and stays small.
+It adds a browser to your sync server, or brings one along, and stays small.
 
 - **No new accounts.** Sign in with your sync server username and password.
   Everyone on the server gets their own decks, with no users to set up here.
 - **Your sync server stays in charge.** This is one more Anki client, next to
-  desktop Anki and AnkiDroid. It doesn't replace or bundle the server.
+  desktop Anki and AnkiDroid.
+- **No sync server yet? It has one.** Anki's own official server can run inside the
+  container, on the same address as the website.
 - **Daily reminders.** One message at the times you choose, listing the decks with
   cards due, through any service Apprise supports.
 - **Shared decks by link.** Paste a direct `.apkg` link and it imports in the
@@ -65,7 +69,7 @@ Other self-hosted projects cover more of Anki, and may suit you better:
 
 | | Syncs with | Accounts | Reminders | Card search | Stats |
 |---|---|---|---|---|---|
-| **Anki Dashboard** | your sync server | your sync server's | daily, via Apprise | yes | yes |
+| **Anki Dashboard** | your sync server or the built-in official one | your sync server's | daily, via Apprise | yes | yes |
 | [AnkiBase](https://github.com/Macro002/AnkiBase) | AnkiWeb, your sync server or its own | its own, multi-user | not documented | yes | yes |
 | [Cardly](https://github.com/cardly-anki/cardly) | is a sync server itself | its own, multi-user | not documented | yes | yes |
 | [Better Anki Web](https://github.com/0liverKot/Better-Anki-Web) | AnkiWeb or your sync server | one password | not documented | yes | no |
@@ -78,12 +82,24 @@ project's own documentation; corrections are welcome.
 
 ## Run it
 
+If you have a sync server, point the app at it:
+
 ```bash
 docker run -p 8000:8000 -v anki-dashboard:/data \
   -e ANKI_DASHBOARD_SECRET_KEY="$(python3 -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')" \
   -e ANKI_DASHBOARD_SYNC_ENDPOINT=https://sync.example.com/ \
   ghcr.io/davegallant/anki-dashboard:latest
 ```
+
+If you don't, replace the `ANKI_DASHBOARD_SYNC_ENDPOINT` line with the accounts you
+want, and use the [built-in sync server](#built-in-sync-server):
+
+```bash
+  -e ANKI_DASHBOARD_SYNC_USERS="dave:password ann:password2" \
+```
+
+Away from `localhost`, sign-in needs HTTPS in front of the app; to try it over plain HTTP, add
+`-e ANKI_DASHBOARD_SECURE_COOKIES=0`.
 
 Keep the secret key stable: it encrypts stored sync keys and signs session
 cookies. The app runs one worker and keeps each account's collection open, so
@@ -93,12 +109,38 @@ run a single replica. Each account's collection and media live under
 | Env | Default | Meaning |
 |---|---|---|
 | `ANKI_DASHBOARD_SECRET_KEY` | required | Fernet key |
-| `ANKI_DASHBOARD_SYNC_ENDPOINT` | `http://127.0.0.1:27701/` | sync server URL, with trailing slash |
+| `ANKI_DASHBOARD_SYNC_ENDPOINT` | `http://127.0.0.1:27701/` | your sync server's URL, with trailing slash |
+| `ANKI_DASHBOARD_SYNC_USERS` | unset | turns on the built-in sync server: `user:password` pairs separated by spaces. Set this or the endpoint, not both |
 | `ANKI_DASHBOARD_DATA` | `/data` in the image | accounts, collections and synced media |
 | `ANKI_DASHBOARD_SECURE_COOKIES` | `1` in the image | set `0` only for plain-HTTP testing |
 | `ANKI_DASHBOARD_PORT` | `8000` | port to listen on |
 | `ANKI_DASHBOARD_IMPORT_MAX_MB` | `500` | largest deck file Settings accepts |
 | `ANKI_DASHBOARD_MEDIA_DIR` | unset | Anki media folder used when an account has no synced media (local development) |
+
+### Built-in sync server
+
+`ANKI_DASHBOARD_SYNC_USERS` runs Anki's [official sync server](https://docs.ankiweb.net/sync-server.html)
+inside the container. In desktop Anki (Preferences → Syncing) and AnkiDroid, set the
+self-hosted sync server to the website's own address, such as `https://anki.example.com/`,
+and sign in with the same username and password.
+
+- **Data** is in `/data/sync`, so backing up `/data` covers everything. Stop the container
+  first, and back up before you upgrade: an older version may not open newer data.
+- **Hashed passwords** keep the real ones out of your configuration. This prints one to use
+  in place of a password; hash all of them or none. A password with spaces has to be hashed. Quote it in a shell, and write each `$`
+  as `$$` in a Compose file.
+
+  ```bash
+  docker run --rm -it ghcr.io/davegallant/anki-dashboard:latest python -m server.hashpw
+  ```
+- **Changing a password**, or hashing it, means signing in again on every device.
+- **Behind a reverse proxy**, let `/sync/` and `/msync/` past any extra login page, and
+  allow large uploads. The server itself takes up to 100 MB per upload; raise that with
+  `MAX_SYNC_PAYLOAD_MEGS`.
+
+To move from another official sync server, sync every device, stop the old server, and copy
+its data folder (`SYNC_BASE`, `~/.syncserver` by default) to `/data/sync`, readable and
+writable by user 1000. Keep the usernames and passwords, then change the address on each device.
 
 Reminders are off unless the first two are set. At each reminder time the
 app syncs each listed account and sends one message listing every top-level
@@ -133,7 +175,8 @@ Pushes to `main` that touch `server/` or `scripts/demo.py` re-record
 `docs/demo.gif` in CI and commit it when it changes. Pushes to `main` also run the tests and publish `ghcr.io/davegallant/anki-dashboard`
 tagged `latest` and with the commit SHA.
 
-Keep the `anki` version in `pyproject.toml` in step with your sync server.
+The `anki` version in `pyproject.toml` is also the built-in sync server's version. Upgrading
+it is at least a minor release here. The page footer shows both versions.
 
 ## License
 

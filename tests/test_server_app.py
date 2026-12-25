@@ -272,8 +272,8 @@ def test_login_page_is_plain_english(settings):
 def test_pages_show_the_build_version(settings):
     import dataclasses
     c = TestClient(create_app(dataclasses.replace(settings, version="a3eb2a0")))
-    assert "a3eb2a0</footer>" in c.get("/login").text
-    assert "a3eb2a0</footer>" in c.post("/login", data={"username": "dev", "password": "pw"}).text
+    assert "a3eb2a0 · Anki " in c.get("/login").text
+    assert "a3eb2a0 · Anki " in c.post("/login", data={"username": "dev", "password": "pw"}).text
 
 
 RAW = {"Content-Type": "application/octet-stream"}

@@ -12,6 +12,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlencode
 
+from anki.buildinfo import version as anki_version
 from anki.errors import SearchError, SyncError, SyncErrorKind
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 from starlette.applications import Starlette
@@ -30,6 +31,7 @@ from .limit import LoginLimit
 from .profiles import ProfileStore
 from .remind import loop as remind_loop
 from .settings import Settings
+from .syncserver import SyncServer
 from .theme import HEAD as THEME_HEAD, TOGGLE
 from .cardinfo import card_info
 from .customstudy import start as start_study, study_tags
@@ -93,7 +95,8 @@ class CardNotFound(Exception):
 
 def create_app(settings: Settings) -> Starlette:
     store = ProfileStore(settings)
-    footer = FOOTER.format(html.escape(settings.version))
+    footer = FOOTER.format(f"{html.escape(settings.version)} · Anki {anki_version}")
+    sync_server = SyncServer(settings) if settings.sync_users else None
 
     def media_root(user: str | None) -> Path | None:
         """The signed-in profile's synced media, else ANKI_DASHBOARD_MEDIA_DIR (local dev)."""
@@ -129,7 +132,11 @@ def create_app(settings: Settings) -> Starlette:
             sync(store, settings, user)
         except SyncConflict:
             return BANNER.format("This account needs a full sync from desktop Anki. Studying still works here.")
-        except Exception:  # sync server unreachable, auth expired, ...
+        except Exception as e:  # sync server unreachable, ...
+            if isinstance(e, SyncError) and e.kind == SyncErrorKind.AUTH:
+                log.info("the sync server refused %s's stored sign-in", user)
+                return BANNER.format("Not syncing: the sync server no longer accepts this sign-in. "
+                                     "Sign out and sign in again. Studying still works here.")
             log.exception("sync failed for %s", user)
             return BANNER.format("Offline: progress will sync later.")
         return ""
@@ -190,6 +197,8 @@ def create_app(settings: Settings) -> Starlette:
         return RedirectResponse("/login", status_code=303)
 
     async def healthz(request: Request):
+        if sync_server and not sync_server.ok:
+            return PlainTextResponse("the built-in sync server keeps stopping", status_code=503)
         return PlainTextResponse("ok")
 
     def signed_in(request: Request) -> str | None:
@@ -647,11 +656,15 @@ def create_app(settings: Settings) -> Starlette:
 
     @asynccontextmanager
     async def lifespan(app):
+        if sync_server:
+            await sync_server.start()
         task = asyncio.create_task(remind_loop(store, settings)) if settings.reminders else None
         yield
         if task:
             task.cancel()
         store.close_all()
+        if sync_server:
+            await sync_server.stop()
 
     app = Starlette(
         lifespan=lifespan,
@@ -661,6 +674,7 @@ def create_app(settings: Settings) -> Starlette:
             Route("/login", login_page, methods=["GET", "POST"]),
             Route("/logout", logout, methods=["POST"]),
             Route("/healthz", healthz),
+            *(sync_server.routes() if sync_server else ()),
             Route("/favicon.ico", lambda r: RedirectResponse("/static/favicon.svg", status_code=301)),
             Route("/stats", stats),
             Route("/browse", browse),
@@ -696,4 +710,5 @@ def create_app(settings: Settings) -> Starlette:
                                max_age=180 * 86400, same_site="lax", https_only=settings.secure_cookies)],
     )
     app.state.store = store
+    app.state.sync_server = sync_server
     return app

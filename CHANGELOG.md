@@ -9,6 +9,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- An optional built-in sync server: set `ANKI_DASHBOARD_SYNC_USERS` and Anki's official
+  server (26.11) runs inside the container, for desktop Anki and AnkiDroid on the same
+  address as the website. Using your own sync server works as before.
+- The page footer shows the Anki version.
 - More graphs in Stats: a review calendar, answer buttons, hours of the day, added
   cards, intervals and ease, or difficulty, stability and retrievability with FSRS.
 - Optimize FSRS for a preset in deck options. It shows the new parameters before
@@ -32,6 +36,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Changing the sync server's address now takes effect for people who are already signed in.
+- When the sync server refuses a stored sign-in, such as after a password change, the page
+  says to sign in again instead of "Offline".
 - When Anki needs a full sync, note changes that haven't synced yet are kept, like
   reviews, instead of being replaced by the server's copy.
 - A rating key pressed right after Show answer is no longer missed when the card

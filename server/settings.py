@@ -7,6 +7,8 @@ from datetime import time
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from .syncserver import free_port, parse_users
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -22,6 +24,7 @@ class Settings:
     remind_at: tuple[time, ...] = (time(18, 0),)
     tz: ZoneInfo = ZoneInfo("UTC")
     public_url: str = ""  # added to reminders
+    sync_users: tuple[str, ...] = ()  # user:password accounts of the built-in sync server; empty means it's off
     import_max_mb: int = 500  # largest deck file (.apkg) the Decks page accepts
 
     @property
@@ -37,8 +40,18 @@ class Settings:
         key = os.environ.get("ANKI_DASHBOARD_SECRET_KEY")
         if not key:
             raise SystemExit("ANKI_DASHBOARD_SECRET_KEY is required (python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')")
+        endpoint = os.environ.get("ANKI_DASHBOARD_SYNC_ENDPOINT")
+        try:
+            users = parse_users(os.environ.get("ANKI_DASHBOARD_SYNC_USERS", ""))
+        except ValueError as e:
+            raise SystemExit(f"ANKI_DASHBOARD_SYNC_USERS: {e}") from None
+        if users and endpoint:
+            raise SystemExit("Set ANKI_DASHBOARD_SYNC_USERS for the built-in sync server or ANKI_DASHBOARD_SYNC_ENDPOINT for your own, not both")
+        if users:
+            endpoint = f"http://127.0.0.1:{free_port()}/"
         return cls(
-            sync_endpoint=os.environ.get("ANKI_DASHBOARD_SYNC_ENDPOINT", "http://127.0.0.1:27701/"),
+            sync_endpoint=endpoint or "http://127.0.0.1:27701/",
+            sync_users=users,
             data=Path(os.environ.get("ANKI_DASHBOARD_DATA", ".data")),
             secret_key=key,
             secure_cookies=os.environ.get("ANKI_DASHBOARD_SECURE_COOKIES") == "1",
