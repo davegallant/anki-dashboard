@@ -1,6 +1,7 @@
 import dataclasses
 import os
 import signal
+import socket
 import time
 
 import httpx
@@ -49,6 +50,12 @@ def upload(col, url, user="dev", password="pw"):
     col.full_upload_or_download(auth=auth, server_usn=None, upload=True)
     col.reopen(after_full_sync=True)
     return auth
+
+
+def sync_media(col, auth):
+    col.sync_media(auth)
+    while col.media_sync_status().active:  # raises if the sync failed
+        time.sleep(0.05)
 
 
 # Settings
@@ -112,9 +119,7 @@ def test_website_and_devices_share_one_address(built_in, tmp_path):
         add_note(col, "from desktop")
         (tmp_path / "desktop.media" / "a.mp3").write_bytes(b"sound" * 1000)
         auth = upload(col, url + "/")
-        col.sync_media(auth)
-        while col.media_sync_status().active:
-            time.sleep(0.05)
+        sync_media(col, auth)
         with httpx.Client(base_url=url, follow_redirects=True) as c:
             assert "Words" in c.post("/login", data={"username": "dev", "password": "pw"}).text
             media = built_in.data / "profiles" / "dev" / "collection.media" / "a.mp3"
@@ -130,6 +135,21 @@ def test_website_and_devices_share_one_address(built_in, tmp_path):
         assert col.sync_login("dev2", "p:w,2", url + "/").hkey
         col.close()
     assert (built_in.data / "sync" / "dev").is_dir()
+
+
+def test_a_large_media_folder_syncs_both_ways(built_in, tmp_path):
+    # Big enough that each batch overflows the socket buffers: 4 KB files hide a connection cut short.
+    files = {f"{n}.mp3": os.urandom(30_000) for n in range(1500)}
+    with live(built_in) as url:
+        col = desktop(tmp_path)
+        for name, data in files.items():
+            (tmp_path / "desktop.media" / name).write_bytes(data)
+        sync_media(col, upload(col, url + "/"))
+        col.close()
+        new = desktop(tmp_path, "new")
+        sync_media(new, new.sync_login("dev", "pw", url + "/"))
+        new.close()
+    assert {f.name: f.read_bytes() for f in (tmp_path / "new.media").iterdir()} == files
 
 
 def test_hashed_passwords(built_in, tmp_path):
@@ -152,6 +172,28 @@ def test_guessing_on_the_sync_address_is_limited(built_in, tmp_path):
         with pytest.raises(NetworkError):
             col.sync_login("dev", "pw", url + "/")
         assert col.sync_collection(auth, False).required == 0  # signed-in devices carry on
+        col.close()
+
+
+def test_uploads_over_the_limit_are_refused_by_the_app(built_in, monkeypatch):
+    monkeypatch.setenv("MAX_SYNC_PAYLOAD_MEGS", "1")
+    monkeypatch.setattr(syncserver, "RETRY", 0.01)
+    monkeypatch.setattr(syncserver, "COMMAND", ("false",))  # so the answer can't be the sync server's
+    with TestClient(create_app(built_in)) as c:
+        assert c.post("/sync/upload", content=b"x" * 2**20).status_code == 502
+        for _ in range(6):  # and never counts as a password guess
+            assert c.post("/sync/hostKey", content=b"x" * (2**20 + 1)).status_code == 413
+
+
+def test_a_dropped_sign_in_is_not_a_guess(built_in, tmp_path):
+    with live(built_in) as url:
+        for _ in range(6):
+            with socket.create_connection(("127.0.0.1", int(url.rpartition(":")[2]))) as s:
+                s.sendall(b"POST /sync/hostKey HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n")
+                time.sleep(0.05)
+        time.sleep(0.2)
+        col = desktop(tmp_path)
+        assert col.sync_login("dev", "pw", url + "/").hkey
         col.close()
 
 

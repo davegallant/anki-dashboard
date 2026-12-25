@@ -136,7 +136,7 @@ and sign in with the same username and password.
 - **Changing a password**, or hashing it, means signing in again on every device.
 - **Behind a reverse proxy**, let `/sync/` and `/msync/` past any extra login page, and
   allow large uploads. The server itself takes up to 100 MB per upload; raise that with
-  `MAX_SYNC_PAYLOAD_MEGS`.
+  `MAX_SYNC_PAYLOAD_MEGS`. Uploads pass through `/tmp`, so it needs that much room.
 
 To move from another official sync server, sync every device, stop the old server, and copy
 its data folder (`SYNC_BASE`, `~/.syncserver` by default) to `/data/sync`, readable and

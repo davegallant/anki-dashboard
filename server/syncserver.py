@@ -8,10 +8,12 @@ import os
 import re
 import socket
 import sys
+from tempfile import SpooledTemporaryFile
 from urllib.parse import urlsplit
 
 import httpx
 from starlette.background import BackgroundTask
+from starlette.datastructures import UploadFile
 from starlette.requests import ClientDisconnect, Request
 from starlette.responses import PlainTextResponse, Response, StreamingResponse
 from starlette.routing import Route
@@ -27,6 +29,10 @@ HASH_RE = re.compile(r"\$pbkdf2-sha256\$i=\d+(,l=\d+)?\$[A-Za-z0-9+/]{11,64}\$[A
 # Headers about one connection, not the request; cookies are the website's own.
 DROP = {"host", "connection", "keep-alive", "transfer-encoding", "te", "trailer", "upgrade",
         "proxy-authorization", "proxy-authenticate", "cookie"}
+
+
+class TooLarge(Exception):
+    pass
 
 
 def free_port() -> int:
@@ -78,6 +84,7 @@ class SyncServer:
         self.failures = 0  # quick exits in a row
         self._task: asyncio.Task | None = None
         self._limit = LoginLimit()
+        self._max = int(os.environ.get("MAX_SYNC_PAYLOAD_MEGS", "100")) * 2**20  # the sync server's own limit and default
 
     @property
     def ok(self) -> bool:
@@ -139,13 +146,14 @@ class SyncServer:
         if guess is None:
             log.info("device sign-in blocked: too many attempts")
             return PlainTextResponse("Too many attempts, try again in a few minutes", status_code=429)
-        out = self._http.build_request(
-            request.method, request.url.path.lstrip("/"), params=request.query_params,
-            headers=[(k, v) for k, v in request.headers.items() if k not in DROP],
-            content=request.stream() if request.method == "POST" else None)
         try:
-            back = await self._http.send(out, stream=True)
-        except (httpx.HTTPError, ClientDisconnect) as e:
+            back = await self._send(request)
+        except TooLarge:
+            if guess:
+                self._limit.refund("", guess)
+            log.warning("sync request %s refused: over %d MB", call, self._max // 2**20)
+            return PlainTextResponse("upload too large", status_code=413)
+        except (httpx.HTTPError, ClientDisconnect, OSError) as e:  # OSError: no room for the temporary file
             if guess:
                 self._limit.refund("", guess)
             log.warning("sync request %s failed: %r", call, e)
@@ -157,3 +165,28 @@ class SyncServer:
         response = StreamingResponse(back.aiter_raw(), status_code=back.status_code, background=BackgroundTask(back.aclose))
         response.raw_headers = [(k.lower(), v) for k, v in back.headers.raw if k.decode().lower() not in DROP]
         return response
+
+    async def _send(self, request: Request) -> httpx.Response:
+        """Pass a request on, reading its body first so that it goes out with a Content-Length.
+
+        Anki sends chunked bodies, and the sync server answers once it has the data, without waiting for the
+        end-of-body marker. If that marker arrives late, the connection is reset in the middle of the answer."""
+        headers = [(k, v) for k, v in request.headers.items() if k not in DROP and k != "content-length"]
+        with SpooledTemporaryFile(max_size=2**20) as file:  # in memory up to 1 MB, then on disk
+            body = UploadFile(file, size=0)  # does the disk work in a thread
+            if request.method == "POST":
+                async for chunk in request.stream():
+                    if body.size + len(chunk) > self._max:
+                        raise TooLarge
+                    await body.write(chunk)
+                await body.seek(0)
+                headers.append(("content-length", str(body.size)))
+
+            async def chunks():
+                while chunk := await body.read(2**18):
+                    yield chunk
+
+            out = self._http.build_request(
+                request.method, request.url.path.lstrip("/"), params=request.query_params, headers=headers,
+                content=chunks() if request.method == "POST" else None)
+            return await self._http.send(out, stream=True)

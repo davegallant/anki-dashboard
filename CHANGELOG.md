@@ -36,6 +36,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Syncing a large media folder through the built-in sync server no longer fails partway
+  with "stream failure".
 - Changing the sync server's address now takes effect for people who are already signed in.
 - When the sync server refuses a stored sign-in, such as after a password change, the page
   says to sign in again instead of "Offline".
