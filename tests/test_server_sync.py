@@ -59,6 +59,22 @@ def test_full_sync_with_local_changes_is_a_conflict(settings, tmp_path):
         sync(store, settings, "dev")
 
 
+def test_full_sync_keeps_unsynced_note_edits(settings, tmp_path):
+    _other_device(settings, tmp_path)
+    store = ProfileStore(settings)
+    login(store, settings, "dev", "pw")
+    sync(store, settings, "dev")
+    with store.open_col("dev") as col:
+        col.mod_schema(check=False)  # forces the next sync to need a full sync
+        note = col.get_note(col.find_notes("")[0])
+        note["Back"] = "edited here"
+        col.update_note(note)
+    with pytest.raises(SyncConflict):
+        sync(store, settings, "dev")
+    with store.open_col("dev") as col:
+        assert col.get_note(col.find_notes("")[0])["Back"] == "edited here"
+
+
 def test_media_downloads_after_sync(settings, tmp_path):
     import time
     store = ProfileStore(settings)

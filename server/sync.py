@@ -13,7 +13,7 @@ NO_CHANGES, NORMAL_SYNC, FULL_SYNC, FULL_DOWNLOAD, FULL_UPLOAD = 0, 1, 2, 3, 4
 
 
 class SyncConflict(Exception):
-    """The server needs a full sync but this copy has unsynced reviews."""
+    """The server needs a full sync but this copy has unsynced reviews or note edits."""
 
 
 def login(store: ProfileStore, settings: Settings, user: str, password: str) -> None:
@@ -44,8 +44,10 @@ def _full(col: Collection, auth, upload: bool) -> None:
     col.reopen(after_full_sync=True)
 
 
-def _unsynced_reviews(col: Collection) -> int:
-    return col.db.scalar("select count() from revlog where usn = -1")
+def _unsynced_work(col: Collection) -> bool:
+    """Reviews or note edits that a full download would lose. Changed cards don't
+    count: Anki also changes those by itself, such as unburying them each day."""
+    return any(col.db.scalar(f"select 1 from {table} where usn = -1 limit 1") for table in ("revlog", "notes"))
 
 
 def sync(store: ProfileStore, settings: Settings, user: str) -> str:
@@ -66,7 +68,7 @@ def _sync_collection(col: Collection, auth, settings: Settings, user: str) -> st
     if req == FULL_UPLOAD:
         _full(col, auth, upload=True)
         return "uploaded"
-    if req == FULL_DOWNLOAD or (req == FULL_SYNC and _unsynced_reviews(col) == 0):
+    if req == FULL_DOWNLOAD or (req == FULL_SYNC and not _unsynced_work(col)):
         _full(col, auth, upload=False)
         return "downloaded"
     raise SyncConflict(user)
