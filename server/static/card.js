@@ -72,7 +72,7 @@ window.cardFrame = (frame, onKey) => {
       const t = e.target;
       if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable) && e.key !== "Enter") return;
       const ctrl = e.ctrlKey || e.metaKey;
-      if (ctrl ? e.key === "z" : /^[rbie@=!*-]$/.test(e.key) || (front ? (e.key === " " || e.key === "Enter") : /^[1-4]$/.test(e.key))) {
+      if (ctrl ? e.key === "z" : /^[rbie1-4@=!*-]$/.test(e.key) || (front && (e.key === " " || e.key === "Enter"))) {
         e.preventDefault(); send({ kind: "key", key: e.key, ctrl });
       }
     });

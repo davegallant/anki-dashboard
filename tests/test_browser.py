@@ -172,6 +172,23 @@ def test_undo_every_answer_even_right_after_a_sync(page):
         _answer(page)  # two answers a card, so the sync before the 11th comes right before one that is undone
 
 
+def test_a_rating_key_counts_before_the_card_has_flipped(page):
+    _open(page, "Counts")
+    _shows(page, "count0")
+    _qa(page).click()
+    page.keyboard.press("Space")
+    page.wait_for_selector("#bar .r3")
+    _shows(page, "back")
+    # A slow frame is still on the front while the page already offers the ratings.
+    page.evaluate("""document.getElementById("card").contentWindow.postMessage(
+        { kind: "show", html: "slow", front: true, cls: "card" }, "*")""")
+    _shows(page, "slow")
+    page.keyboard.press("4")
+    _shows(page, "count1")
+    page.click("#undo")
+    _shows(page, "count0")
+
+
 def test_bury_suspend_and_flag(page):
     _open(page, "Menu")
     _shows(page, "menu0")

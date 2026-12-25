@@ -23,6 +23,8 @@ All notable changes to this project are documented here. The format follows
 
 - When Anki needs a full sync, note changes that haven't synced yet are kept, like
   reviews, instead of being replaced by the server's copy.
+- A rating key pressed right after Show answer is no longer missed when the card
+  is slow to draw.
 - Reviewing follows the deck's "Don't play audio automatically" option. R and the
   🔊 buttons still play it.
 
