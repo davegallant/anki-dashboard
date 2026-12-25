@@ -70,6 +70,13 @@ def unsuspend(col: Collection, cid: int) -> None:
     col.sched.unsuspend_cards([cid])
 
 
+def search(col: Collection, query: str, did: int | None) -> list[int]:
+    """What the page shows for its address: a deck it doesn't list means all of them."""
+    if did not in {d["id"] for d in other_decks(col, include_hidden=True)}:
+        did = None
+    return find(col, query[:MAX_QUERY], did)
+
+
 def browse_page(col: Collection, query: str, did: int | None, page: int) -> str:
     query = query[:MAX_QUERY]
     decks = other_decks(col, include_hidden=True)
@@ -86,6 +93,9 @@ def browse_page(col: Collection, query: str, did: int | None, page: int) -> str:
     options = "".join(f'<option value="{d["id"]}"{" selected" if d["id"] == did else ""}>'
                       f'{"&nbsp;" * 4 * d["depth"]}{html.escape(d["name"])}</option>' for d in decks)
 
+    targets = "".join(f'<option value="{d.id}">{html.escape(d.name.replace("::", " › "))}</option>'
+                      for d in col.decks.all_names_and_ids(include_filtered=False))
+
     def link(to: int, label: str) -> str:
         if not 1 <= to <= pages:
             return f'<span class="tab off">{label}</span>'
@@ -93,14 +103,15 @@ def browse_page(col: Collection, query: str, did: int | None, page: int) -> str:
         return f'<a class="tab" href="/browse?{html.escape(args)}">{label}</a>'
     pager = f'<nav class="pager">{link(page - 1, "← Previous")}<span>Page {page:,} of {pages:,}</span>{link(page + 1, "Next →")}</nav>'
     return PAGE.format(
-        query=html.escape(query, quote=True), options=options, error=error, rows=rows,
-        count="" if error else f'<p class="note">{len(cids):,} card{"" if len(cids) == 1 else "s"}</p>',
+        query=html.escape(query, quote=True), options=options, targets=targets, error=error, rows=rows, total=len(cids),
+        count="" if error else f'{len(cids):,} card{"" if len(cids) == 1 else "s"}',
         pager=pager if pages > 1 else "")
 
 
 def _row_html(r: dict) -> str:
     flag = f'<span class="flag f{r["flag"]}" title="Flagged">⚑</span>' if r["flag"] else ""
-    return (f'<li><button type="button" data-cid="{r["cid"]}"><span class="q">{flag}{html.escape(r["question"]) or "(empty)"}</span>'
+    return (f'<li><input type="checkbox" class="pick" value="{r["cid"]}" aria-label="{html.escape(r["question"], quote=True) or "(empty)"}" autocomplete="off">'
+            f'<button type="button" data-cid="{r["cid"]}"><span class="q">{flag}{html.escape(r["question"]) or "(empty)"}</span>'
             f'<span class="a">{html.escape(r["answer"])}</span>'
             f'<span class="meta">{html.escape(r["deck"].replace("::", " › "))} · <span class="status">{r["status"]}</span></span></button></li>')
 
@@ -112,10 +123,27 @@ PAGE = """<link rel="stylesheet" href="/static/browse.css"><link rel="stylesheet
 <select name="deck" aria-label="Deck"><option value="">All decks</option>{options}</select><button class="btn primary">Search</button></form>
 <p class="note">Plain words, or Anki's searches such as <code>tag:verb</code>, <code>is:due</code>, <code>is:suspended</code>, <code>flag:1</code>
 or <code>prop:lapses&gt;3</code>.</p>
-{error}{count}
-<div class="split"><div><ul class="cards">{rows}</ul>{pager}</div>
+{error}<div class="found"><p class="note" id="count">{count}</p><button type="button" class="btn" id="select">Select</button></div>
+<div class="split"><div id="results" data-total="{total}"><ul class="cards">{rows}</ul>{pager}</div>
 <aside id="preview" hidden><div class="tools"><button class="btn" id="side">Show answer</button>
 <button class="btn" id="replay" title="Replay audio">🔊</button><button class="btn" id="edit" title="Edit note (E)">Edit</button><button class="btn" id="suspend">Suspend</button>
 <button class="btn" id="close" aria-label="Close">✕</button></div>
 <iframe id="card" sandbox="allow-scripts" allow="focus-without-user-activation" title="card"></iframe></aside></div>
-</main><script src="/static/card.js"></script><script src="/static/editor.js"></script><script src="/static/browse.js"></script>"""
+<div id="bulk" role="region" aria-label="Selected cards" hidden>
+<p class="said"><span role="status"></span> <button type="button" class="btn" data-undo>↩ Undo</button></p>
+<div class="picked"><strong></strong><button type="button" class="btn" data-all></button><button type="button" class="btn" data-done>Done</button></div>
+<div class="do"><button type="button" class="btn" data-do="suspend">Suspend</button><button type="button" class="btn" data-do="unsuspend">Unsuspend</button>
+<button type="button" class="btn" data-ask="flag">Flag…</button><button type="button" class="btn" data-ask="tag">Tags…</button>
+<button type="button" class="btn" data-ask="move">Move…</button><button type="button" class="btn danger" data-ask="delete">Delete…</button></div></div>
+<dialog id="bulkbox" aria-labelledby="bulktitle"><form method="dialog"><h2 id="bulktitle"></h2>
+<fieldset data-for="flag"><label>Flag<select name="flag"><option value="1">Red</option><option value="2">Orange</option><option value="3">Green</option>
+<option value="4">Blue</option><option value="5">Pink</option><option value="6">Turquoise</option><option value="7">Purple</option><option value="0">No flag</option></select></label></fieldset>
+<fieldset data-for="tag"><label class="way"><input type="radio" name="way" value="tag" autocomplete="off" checked>Add</label>
+<label class="way"><input type="radio" name="way" value="untag" autocomplete="off">Remove</label>
+<label>Tags<input type="text" name="tags" placeholder="Separated by spaces" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+<p class="note">Tags belong to notes, so a note's other cards get them too.</p></fieldset>
+<fieldset data-for="move"><label>Deck<select name="target">{targets}</select></label></fieldset>
+<fieldset data-for="delete"><p id="toll"></p></fieldset>
+<p class="err" role="alert"></p>
+<div class="actions"><button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn primary"></button></div></form></dialog>
+</main><script src="/static/card.js"></script><script src="/static/editor.js"></script><script src="/static/bulk.js"></script><script src="/static/browse.js"></script>"""

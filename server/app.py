@@ -11,7 +11,7 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from anki.errors import SyncError, SyncErrorKind
+from anki.errors import SearchError, SyncError, SyncErrorKind
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
@@ -22,7 +22,8 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, PlainT
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from .browse import browse_page, preview, row, status, unsuspend
+from .browse import browse_page, preview, row, search, status, unsuspend
+from .bulk import ACTIONS as BULK_ACTIONS, count as bulk_count, run as bulk_run, undo as bulk_undo
 from .limit import LoginLimit
 from .profiles import ProfileStore
 from .remind import loop as remind_loop
@@ -334,6 +335,37 @@ def create_app(settings: Settings) -> Starlette:
         except ValueError as e:
             return JSONResponse({"error": str(e)}, status_code=400)
 
+    def api_browse_cards(col, body, request):
+        """Every card a search finds, for Browse's "Select all"."""
+        deck = request.query_params.get("deck", "")
+        try:
+            return {"cids": search(col, request.query_params.get("q", ""), int(deck) if deck.isdecimal() else None)}
+        except SearchError as e:
+            return JSONResponse({"error": str(e)}, status_code=400)
+
+    def api_bulk(col, body, request):
+        cids, action, value = body.get("cids"), body.get("action"), body.get("value")
+        kinds = {"flag": int, "move": int, "tag": str, "untag": str}
+        if (not isinstance(cids, list) or not cids or not all(type(c) is int for c in cids)
+                or action not in (*BULK_ACTIONS, "count") or type(value) is not kinds.get(action, type(value))
+                or (action == "flag" and not 0 <= value <= 7)):
+            return JSONResponse({"error": "bad action"}, status_code=400)
+        if action == "count":
+            return bulk_count(col, cids)
+        try:
+            return bulk_run(col, cids, action, value)
+        except ValueError as e:
+            return JSONResponse({"error": str(e)}, status_code=400)
+
+    def api_bulk_undo(col, body, request):
+        if not isinstance(body.get("undo"), str):
+            return JSONResponse({"error": "bad undo"}, status_code=400)
+        try:
+            bulk_undo(col, body["undo"])
+        except ValueError as e:
+            return JSONResponse({"error": str(e)}, status_code=409)
+        return {"ok": True}
+
     def api_deck_undo(col, body, request):
         return {"undone": undo(col)}
 
@@ -545,6 +577,9 @@ def create_app(settings: Settings) -> Starlette:
             Route("/api/decks/{did:int}/next", api(api_deck_next)),
             Route("/api/decks/{did:int}/study", api(api_deck_study), methods=["GET", "POST"]),
             Route("/api/decks/answer", api(api_deck_answer), methods=["POST"]),
+            Route("/api/browse/cards", api(api_browse_cards)),
+            Route("/api/cards/bulk", api(api_bulk), methods=["POST"]),
+            Route("/api/cards/bulk/undo", api(api_bulk_undo), methods=["POST"]),
             Route("/api/cards/{cid:int}", api(api_card)),
             Route("/api/cards/{cid:int}/info", api(api_card_info)),
             Route("/api/cards/{cid:int}/note", api(api_card_note), methods=["GET", "POST"]),

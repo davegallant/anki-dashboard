@@ -18,6 +18,24 @@
 .cards .q { font-size: 17px; } .cards .a { color: var(--sh-mute); } .cards .meta { color: var(--sh-mute); font-size: 13px; margin-top: 2px; }
 .flag { margin-right: 6px; }
 .f1 { color: #e25252; } .f2 { color: #e8963a; } .f3 { color: #3fae5a; } .f4 { color: #3f82e0; } .f5 { color: #e070c0; } .f6 { color: #2fb5b0; } .f7 { color: #9060d8; }
+.browse .found { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 10px 0; min-height: 38px; }
+.browse .found .note { margin: 0; } .browse .found .btn { font-size: 14px; padding: 8px 14px; }
+.cards li { display: flex; align-items: center; gap: 8px; } .cards button { flex: 1; min-width: 0; user-select: none; }
+.browse .pick { display: none; flex: none; width: 22px; height: 22px; margin: 0 0 6px 4px; accent-color: #2f7de1; }
+.browse.selecting .pick { display: block; } .selecting .cards li:has(:checked) button { border-color: #2f7de1; }
+#bulk { position: sticky; bottom: 0; z-index: 1; margin-top: 12px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); border: 1px solid var(--sh-line);
+  border-radius: 14px 14px 0 0; background: var(--sh-card); box-shadow: 0 -4px 18px rgba(0,0,0,.14); }
+#bulk > * { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; } #bulk > * + * { margin-top: 8px; }
+#bulk .btn { font-size: 14px; padding: 8px 12px; } #bulk .said { justify-content: space-between; } #bulk .picked strong { flex: 1; }
+#bulk[hidden], #bulk [hidden], .browse .found [hidden] { display: none; }
+#bulkbox { box-sizing: border-box; width: 400px; max-width: calc(100vw - 32px); padding: 20px; border: 1px solid var(--sh-line); border-radius: 18px;
+  background: var(--sh-card); color: var(--sh-ink); font-size: 16px; }
+#bulkbox::backdrop { background: rgba(0,0,0,.45); }
+#bulkbox h2 { font-size: 20px; margin: 0 0 12px; } #bulkbox fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+#bulkbox label { display: block; } #bulkbox label.way { display: inline-flex; align-items: center; gap: 6px; margin: 0 16px 12px 0; }
+#bulkbox :is(select, [type=text]) { box-sizing: border-box; display: block; width: 100%; margin-top: 6px; background: var(--sh-bg); }
+#bulkbox [type=radio] { flex: none; } #bulkbox .err:empty { display: none; }
+#bulkbox .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .pager { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; font-size: 14px; }
 .pager .off { opacity: .4; }
 #preview { flex: 1; min-width: 0; position: sticky; top: 12px; height: calc(100vh - 24px); max-height: 620px; display: flex; flex-direction: column;

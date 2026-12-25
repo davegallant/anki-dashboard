@@ -9,6 +9,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Change many cards at once in Browse: Select, then suspend, unsuspend, flag, tag,
+  move or delete them. Undo takes back the last of these until the next sync.
 - Edit a note's fields and tags while reviewing or in Browse (E), with a preview of
   the card. It warns about an empty or duplicate first field, cloze mistakes and
   changes made on another device. Undo takes an edit back while reviewing.

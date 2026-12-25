@@ -2,7 +2,7 @@
 (() => {
   "use strict";
   const el = (id) => document.getElementById(id);
-  const list = document.querySelector(".cards"), panel = el("preview");
+  const list = el("results"), panel = el("preview");
   let cur = null, back = false, asked = 0;
   const { render, play } = cardFrame(el("card"), (key) => onKey(key));
 
@@ -13,7 +13,7 @@
     return r.json();
   }
 
-  const row = (cid) => list.querySelector(`[data-cid="${cid}"]`);
+  const row = (cid) => list.querySelector(`[data-cid="${cid}"]`);  // null once the list has moved on
   function show() {
     el("side").textContent = back ? "Show question" : "Show answer";
     el("suspend").textContent = cur.suspended ? "Unsuspend" : "Suspend";
@@ -27,20 +27,26 @@
     cur = card; back = false;
     panel.hidden = false;
     for (const b of list.querySelectorAll("[aria-current]")) b.removeAttribute("aria-current");
-    row(cid).setAttribute("aria-current", "true");
+    row(cid)?.setAttribute("aria-current", "true");
     await show();
   }
   function close() {
     asked++;
     play([]);
     panel.hidden = true;
-    if (cur) { row(cur.cid).removeAttribute("aria-current"); row(cur.cid).focus(); }
+    const b = cur && row(cur.cid);
+    if (b) { b.removeAttribute("aria-current"); b.focus(); }
     cur = null;
   }
   function flip() { back = !back; show(); }
   function replay() { play(back && cur.audio.a.length ? cur.audio.a : cur.audio.q); }
 
-  list.addEventListener("click", (e) => { const b = e.target.closest("[data-cid]"); if (b) open(b.dataset.cid).catch(console.error); });
+  list.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-cid]");
+    if (b && bulk.active()) bulk.toggle(Number(b.dataset.cid), e.shiftKey);
+    else if (b) open(b.dataset.cid).catch(console.error);
+  });
+  const bulk = bulkSelect(() => { if (!panel.hidden) close(); });
   el("side").addEventListener("click", flip);
   el("replay").addEventListener("click", replay);
   el("close").addEventListener("click", close);
@@ -50,7 +56,9 @@
     try {
       const r = await api("/api/cards/action", { cid: card.cid, action: card.suspended ? "unsuspend" : "suspend" });
       card.suspended = !card.suspended;
-      row(card.cid).querySelector(".status").textContent = r.status;
+      bulk.forget();
+      const status = row(card.cid)?.querySelector(".status");
+      if (status) status.textContent = r.status;
       if (cur === card) el("suspend").textContent = card.suspended ? "Unsuspend" : "Suspend";
       api("/api/sync", {}).catch(() => {});
     } finally { el("suspend").disabled = false; }
@@ -58,6 +66,7 @@
 
   // Every card of the note may read differently now.
   const editor = noteEditor(async ({ cid, rows }) => {
+    bulk.forget();
     for (const r of rows) {
       const b = row(r.cid);
       if (!b) continue;
@@ -73,6 +82,7 @@
   el("edit").addEventListener("click", edit);
 
   function onKey(key) {
+    if (key === "Escape" && !cur && bulk.active()) { bulk.off(); return true; }
     if (!cur || document.querySelector("dialog[open]")) return false;
     if (key === "Escape") close(); else if (key === " ") flip(); else if (key === "r") replay(); else if (key === "e") edit(); else return false;
     return true;

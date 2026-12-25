@@ -66,6 +66,9 @@ def _seed(path, media, endpoint):
         add("Editing", f"edit{i}<br>line two", "<b>bold</b> back")
     add("Editing", "edit2\n<br>raw", "taken")
     add("Editing typed", "edit typed", "word", col.models.by_name("Basic (type in the answer)"))
+    for i in range(60):
+        add("Bulk", f"bulk{i:02}")
+        add("Bulk", f"bin{i:02}", "back", pairs) if i < 3 else None
     (media / "map.svg").write_text(SVG)
     (path / "map.svg").write_text(SVG)
     col._backend.add_image_occlusion_notetype()
@@ -739,6 +742,162 @@ def test_the_editor_fits_a_small_phone(page):
         box = page.locator(part).bounding_box()
         assert box["x"] >= 0 and box["x"] + box["width"] <= 390 and box["y"] >= 0 and box["y"] + box["height"] <= 700, part
     assert page.locator("#editbox iframe").bounding_box()["height"] > 120
+
+
+def _pick(page, *texts):
+    for text in texts:
+        page.click(f".cards button:has-text('{text}')")
+
+
+def _said(page, text):
+    pw.expect(page.locator("#bulk [role=status]")).to_have_text(text)
+
+
+def _suspended(page):
+    return page.locator(".cards .status:text-is('Suspended')")
+
+
+def test_bulk_suspend_and_undo(page):
+    page.goto("/browse?q=bulk0")
+    pw.expect(page.locator(".pick").first).to_be_hidden()
+    page.click("#select")
+    pw.expect(page.locator("[data-do=suspend]")).to_be_disabled()
+    _pick(page, "bulk01", "bulk02")
+    pw.expect(page.locator("#preview")).to_be_hidden()  # a tap ticks, rather than opening the card
+    page.locator(".pick").nth(4).check()
+    pw.expect(page.locator(".picked strong")).to_have_text("3 selected")
+    _pick(page, "bulk02")
+    pw.expect(page.locator(".picked strong")).to_have_text("2 selected")
+    page.click(".cards button:has-text('bulk06')", modifiers=["Shift"])  # from bulk02: the range follows its state
+    pw.expect(page.locator(".picked strong")).to_have_text("1 selected")
+    page.click(".cards button:has-text('bulk04')")
+    page.click(".cards button:has-text('bulk07')", modifiers=["Shift"])
+    pw.expect(page.locator(".picked strong")).to_have_text("5 selected")
+    page.click("[data-do=suspend]")
+    _said(page, "Suspended 5 cards.")
+    pw.expect(_suspended(page)).to_have_count(5)
+    pw.expect(page.locator(".picked strong")).to_have_text("5 selected")  # ready for another action
+    page.click("[data-undo]")
+    _said(page, "Undone.")
+    pw.expect(_suspended(page)).to_have_count(0)
+    pw.expect(page.locator("[data-undo]")).to_be_hidden()
+    page.keyboard.press("Escape")
+    pw.expect(page.locator(".pick").first).to_be_hidden()
+    _pick(page, "bulk01")
+    pw.expect(page.locator("#preview")).to_be_visible()
+
+
+def test_bulk_select_all_covers_every_page(page):
+    page.goto("/browse?q=bulk&deck=")
+    page.click("#select")
+    _pick(page, "bulk00")
+    page.click(".pager a:has-text('Next')")
+    pw.expect(page.locator(".pager")).to_contain_text("Page 2 of 2")
+    pw.expect(page.locator(".picked strong")).to_have_text("1 selected")  # kept across pages
+    assert "page=2" in page.url
+    page.click("[data-all]")
+    pw.expect(page.locator(".picked strong")).to_have_text("60 selected")
+    pw.expect(page.locator(".pick:checked")).to_have_count(10)
+    page.click("[data-ask=tag]")
+    page.fill("#bulkbox [name=tags]", "many")
+    page.keyboard.press("Enter")
+    _said(page, "Tagged 60 notes.")
+    page.click("[data-all]")  # everything is ticked: takes it all off
+    pw.expect(page.locator(".picked strong")).to_have_text("0 selected")
+    page.goto("/browse?q=tag:many")
+    pw.expect(page.locator("#count")).to_have_text("60 cards")
+
+
+def test_bulk_flag_move_and_cards_that_leave_the_search(page):
+    page.goto("/browse?q=deck:Bulk bulk1")
+    page.click("#select")
+    _pick(page, "bulk10", "bulk11", "bulk12")
+    page.click("[data-ask=flag]")
+    page.select_option("#bulkbox [name=flag]", "3")
+    page.click("#bulkbox [type=submit]")
+    _said(page, "Flagged 3 cards.")
+    pw.expect(page.locator(".cards .f3")).to_have_count(3)
+    _pick(page, "bulk12")
+    page.click("[data-ask=move]")
+    page.select_option("#bulkbox [name=target]", label="Browsing")
+    page.click("#bulkbox [type=submit]")
+    _said(page, "Moved 2 cards to Browsing.")
+    pw.expect(page.locator("#count")).to_have_text("8 cards")
+    pw.expect(page.locator(".picked strong")).to_have_text("0 selected")  # nothing out of sight stays ticked
+    page.click("[data-undo]")
+    pw.expect(page.locator("#count")).to_have_text("10 cards")
+
+
+def test_bulk_delete_asks_first(page):
+    page.goto("/browse?q=bin")
+    page.click("#select")
+    page.click(".cards button >> nth=0")
+    page.click("[data-ask=delete]")
+    pw.expect(page.locator("#toll")).to_have_text("This deletes 1 note and its 2 cards, with their review history.")
+    pw.expect(page.locator("#bulkbox [data-close]")).to_be_focused()
+    page.keyboard.press("Escape")
+    pw.expect(page.locator("#bulkbox")).to_be_hidden()
+    pw.expect(page.locator(".pick").first).to_be_visible()  # Escape closed only the dialog
+    pw.expect(page.locator("#count")).to_have_text("6 cards")
+    page.click("[data-ask=delete]")
+    page.click("#bulkbox [type=submit]")
+    _said(page, "Deleted 1 note and its 2 cards.")
+    pw.expect(page.locator("#count")).to_have_text("4 cards")
+    page.click("[data-undo]")
+    pw.expect(page.locator("#count")).to_have_text("6 cards")
+
+
+def test_bulk_problems_show(page):
+    page.goto("/browse?q=bulk3")
+    page.click("#select")
+    _pick(page, "bulk30")
+    page.click("[data-ask=tag]")
+    page.click("#bulkbox [type=submit]")
+    pw.expect(page.locator("#bulkbox .err")).to_have_text("Type at least one tag.")
+    page.fill("#bulkbox [name=tags]", "odd")
+    page.route("**/api/cards/bulk", lambda r: r.abort())
+    page.click("#bulkbox [type=submit]")
+    pw.expect(page.locator("#bulkbox .err")).to_have_text("Something went wrong. Try again.")
+    page.click("#bulkbox [data-close]")
+    page.click("[data-do=suspend]")
+    _said(page, "Something went wrong. Try again.")
+    pw.expect(page.locator("[data-undo]")).to_be_hidden()
+    page.unroute("**/api/cards/bulk")
+    page.click("[data-do=suspend]")
+    _said(page, "Suspended 1 card.")
+    page.evaluate("fetch('/api/sync', { method: 'POST' })")  # e.g. the deck list in another tab
+    page.wait_for_timeout(500)
+    page.click("[data-undo]")
+    pw.expect(page.locator("#bulk [role=status]")).to_contain_text("can't be undone")
+    pw.expect(_suspended(page)).to_have_count(1)
+
+
+def test_bulk_changes_sync_when_the_page_is_left(page):
+    page.goto("/browse?q=bulk4")
+    page.click("#select")
+    _pick(page, "bulk40")
+    with page.expect_response("**/api/cards/bulk") as done:
+        page.click("[data-do=suspend]")
+    token = done.value.json()["undo"]
+    _said(page, "Suspended 1 card.")
+    page.goto("/stats")
+    page.wait_for_timeout(500)
+    # Playwright doesn't report the beacon, but a sync ends Anki's undo history.
+    assert page.request.post("/api/cards/bulk/undo", data={"undo": token}).status == 409
+
+
+def test_bulk_bar_fits_a_small_phone(page):
+    page.set_viewport_size({"width": 390, "height": 700})
+    page.goto("/browse?q=bulk5")
+    page.click("#select")
+    _pick(page, "bulk50")
+    assert page.evaluate("document.documentElement.scrollWidth") <= 390
+    bar = page.locator("#bulk").bounding_box()
+    assert bar["y"] + bar["height"] <= 701 and bar["height"] < 260
+    page.locator(".cards li").last.scroll_into_view_if_needed()
+    page.evaluate("scrollTo(0, document.body.scrollHeight)")
+    last, bar = page.locator(".cards li").last.bounding_box(), page.locator("#bulk").bounding_box()
+    assert last["y"] + last["height"] <= bar["y"] + 1  # the bar doesn't cover the last card
 
 
 def test_stats_filters_and_phone_layout(page):

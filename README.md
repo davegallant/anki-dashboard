@@ -27,7 +27,8 @@ illustrations by [Irasutoya](https://www.irasutoya.com/).
   Custom study reviews ahead, goes over forgotten cards or crams by tag.
   Audio plays by itself unless the deck's options say not to.
 - **Browse:** find cards with Anki's search (`tag:verb`, `is:due`), look at both
-  sides, edit their notes and suspend them. Adding notes stays in desktop Anki.
+  sides, edit their notes and suspend them. Select several to suspend, flag, tag,
+  move or delete them together, with undo. Adding notes stays in desktop Anki.
 - **Stats:** reviews and upcoming cards over a month or year, retention, your
   streak and card counts, for everything or one deck.
 - **Settings:** add a shared deck from a direct `.apkg` link (such as a GitHub
