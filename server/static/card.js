@@ -72,7 +72,7 @@ window.cardFrame = (frame, onKey) => {
       const t = e.target;
       if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable) && e.key !== "Enter") return;
       const ctrl = e.ctrlKey || e.metaKey;
-      if (ctrl ? e.key === "z" : /^[rbi@=!*-]$/.test(e.key) || (front ? (e.key === " " || e.key === "Enter") : /^[1-4]$/.test(e.key))) {
+      if (ctrl ? e.key === "z" : /^[rbie@=!*-]$/.test(e.key) || (front ? (e.key === " " || e.key === "Enter") : /^[1-4]$/.test(e.key))) {
         e.preventDefault(); send({ kind: "key", key: e.key, ctrl });
       }
     });
@@ -109,9 +109,9 @@ window.cardFrame = (frame, onKey) => {
         if (loaded) await loaded;
       }
       await typeset(qa);
-      scrollTo(0, 0);
+      if (!m.quiet) scrollTo(0, 0);
       const box = document.getElementById("typeans");
-      if (box && box.tagName === "INPUT") box.focus();
+      if (box && box.tagName === "INPUT" && !m.quiet) box.focus();
       for (const hook of [...onUpdateHook, ...onShownHook]) { try { hook(); } catch (err) { console.error(err); } }
     }
     addEventListener("message", (e) => {
@@ -139,12 +139,13 @@ window.cardFrame = (frame, onKey) => {
       '<body class="card"><div id="qa"></div>' + script(CARD_JS) + "</body></html>";
     return shellReady;
   }
-  // Show one side of a card; `link` is where its media loads from.
-  async function render(card, html, front, link) {
+  // Show one side of a card; `link` is where its media loads from. `quiet`
+  // leaves the focus and the scroll position alone.
+  async function render(card, html, front, link, quiet = false) {
     media = link;
     const night = document.documentElement.classList.contains("dark");
     await shell();
-    frame.contentWindow.postMessage({ kind: "show", html, front, night,
+    frame.contentWindow.postMessage({ kind: "show", html, front, night, quiet,
       cls: `card card${card.ord + 1}${night ? " nightMode night_mode" : ""}` }, "*");
   }
 

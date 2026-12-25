@@ -23,7 +23,7 @@
 #preview { flex: 1; min-width: 0; position: sticky; top: 12px; height: calc(100vh - 24px); max-height: 620px; display: flex; flex-direction: column;
   border-radius: 14px; overflow: hidden; background: var(--sh-card); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
 #preview[hidden] { display: none; }
-#preview .tools { display: flex; gap: 8px; padding: 10px; border-bottom: 1px solid var(--sh-line); }
+#preview .tools { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px; border-bottom: 1px solid var(--sh-line); }
 #preview .tools .btn { font-size: 14px; padding: 8px 12px; } #preview #close { margin-left: auto; }
 #preview [hidden] { display: none; }
 #card { flex: 1; width: 100%; border: 0; background: #fff; }

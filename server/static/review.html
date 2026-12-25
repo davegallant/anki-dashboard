@@ -6,6 +6,7 @@
 <title>{title}</title>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/review.css">
+<link rel="stylesheet" href="/static/editor.css">
 </head>
 <body data-did="{did}">
 <header>
@@ -19,6 +20,7 @@
     <summary class="btn tool" title="Card actions" aria-label="Card actions">⋯</summary>
     <div class="items">
       <button data-action="replay">Replay audio <kbd>R</kbd></button>
+      <button data-action="edit">Edit note <kbd>E</kbd></button>
       <button data-action="info">Card info <kbd>I</kbd></button>
       <button data-action="mark"><span id="marklabel">Mark note</span> <kbd>*</kbd></button>
       <button data-action="bury" title="Until tomorrow">Bury card <kbd>-</kbd></button>
@@ -71,6 +73,7 @@
   <div class="actions"><button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn primary">Start</button></div>
 </form></dialog>
 <script src="/static/card.js"></script>
+<script src="/static/editor.js"></script>
 <script src="/static/review.js"></script>
 </body>
 </html>

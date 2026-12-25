@@ -1,4 +1,4 @@
-// The card browser's preview: pick a card in the list to see both sides, and suspend it.
+// The card browser's preview: pick a card in the list to see both sides, edit its note or suspend it.
 (() => {
   "use strict";
   const el = (id) => document.getElementById(id);
@@ -56,9 +56,25 @@
     } finally { el("suspend").disabled = false; }
   });
 
+  // Every card of the note may read differently now.
+  const editor = noteEditor(async ({ cid, rows }) => {
+    for (const r of rows) {
+      const b = row(r.cid);
+      if (!b) continue;
+      const q = b.querySelector(".q"), flag = q.querySelector(".flag");
+      q.replaceChildren(...(flag ? [flag] : []), r.question || "(empty)");
+      b.querySelector(".a").textContent = r.answer;
+    }
+    const mine = ++asked, card = await api(`/api/cards/${cid}`);
+    if (mine === asked) { cur = card; await show(); }
+    api("/api/sync", {}).catch(() => {});
+  });
+  function edit() { if (cur) editor.open(cur.cid).catch(console.error); }
+  el("edit").addEventListener("click", edit);
+
   function onKey(key) {
-    if (!cur) return false;
-    if (key === "Escape") close(); else if (key === " ") flip(); else if (key === "r") replay(); else return false;
+    if (!cur || document.querySelector("dialog[open]")) return false;
+    if (key === "Escape") close(); else if (key === " ") flip(); else if (key === "r") replay(); else if (key === "e") edit(); else return false;
     return true;
   }
   addEventListener("keydown", (e) => {

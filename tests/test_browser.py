@@ -62,6 +62,10 @@ def _seed(path, media, endpoint):
     col.decks.update_config(preset)
     quiet["conf"] = preset["id"]
     col.decks.save(quiet)
+    for i in range(2):
+        add("Editing", f"edit{i}<br>line two", "<b>bold</b> back")
+    add("Editing", "edit2\n<br>raw", "taken")
+    add("Editing typed", "edit typed", "word", col.models.by_name("Basic (type in the answer)"))
     (media / "map.svg").write_text(SVG)
     (path / "map.svg").write_text(SVG)
     col._backend.add_image_occlusion_notetype()
@@ -534,6 +538,190 @@ def test_browse_preview_and_suspend(page):
     pw.expect(page.locator(".cards .status")).to_have_text("Suspended")
     page.keyboard.press("Escape")
     pw.expect(page.locator("#preview")).to_be_hidden()
+
+
+def _field(page, name):
+    return page.locator("#editbox").get_by_label(name, exact=True)
+
+
+def _draft(page):
+    return page.frame_locator("#editbox iframe").locator("#qa")
+
+
+def _save(page):
+    page.click("#editbox [type=submit]")
+    pw.expect(page.locator("#editbox")).to_be_hidden()
+
+
+def test_edit_a_note_while_reviewing(page):
+    page.click("a.deck >> text=/^Editing$/")
+    _shows(page, "edit0")
+    page.keyboard.press("Space")
+    page.wait_for_selector("#bar .r3")
+    _qa(page).click()
+    page.keyboard.press("e")  # from inside the card too
+    box = page.locator("#editbox")
+    pw.expect(_field(page, "Front")).to_have_value("edit0\nline two")
+    pw.expect(_field(page, "Front")).to_be_focused()
+    pw.expect(_field(page, "Back")).to_have_value("<b>bold</b> back")
+    pw.expect(_draft(page)).to_contain_text("bold back")
+    _field(page, "Back").fill("<i>new</i>\nback 1234 er")  # card keys only type here
+    pw.expect(_draft(page).locator("i")).to_have_text("new")
+    pw.expect(_field(page, "Back")).to_be_focused()
+    _shows(page, "bold back")  # nothing is saved yet
+    page.click("#editbox .side")
+    pw.expect(_draft(page)).not_to_contain_text("new")
+    _field(page, "Tags").fill("marked verb")
+    _field(page, "Tags").press("Control+Enter")
+    pw.expect(box).to_be_hidden()
+    _shows(page, "back 1234 er")
+    pw.expect(page.locator("#bar .r3")).to_be_visible()  # the card stays, answer showing
+    pw.expect(page.locator("#marked")).to_be_visible()
+    note = page.evaluate("""async () => {
+        const cid = (await (await fetch(`/api/decks/${document.body.dataset.did}/next`)).json()).card.cid;
+        return (await fetch(`/api/cards/${cid}/note`)).json(); }""")
+    assert note == {"fields": [{"name": "Front", "html": "edit0<br>line two"},
+                               {"name": "Back", "html": "<i>new</i><br>back 1234 er"}], "tags": "marked verb"}
+    page.click("#undo")
+    _shows(page, "edit0")
+    pw.expect(page.locator("#marked")).to_be_hidden()
+    page.keyboard.press("Space")
+    _shows(page, "bold back")
+
+
+def test_a_field_with_its_own_line_breaks_stays_as_it_is(page):
+    page.goto("/browse?q=edit2")
+    page.click(".cards button")
+    page.click("#edit")
+    pw.expect(_field(page, "Front")).to_have_value("edit2\n<br>raw")
+    pw.expect(page.locator("#editbox .raw")).to_have_count(1)
+    _field(page, "Front").fill("edit2\n<br>raw more")
+    _save(page)
+    pw.expect(page.locator(".cards .q")).to_contain_text("raw more")
+    page.click("#edit")
+    pw.expect(_field(page, "Front")).to_have_value("edit2\n<br>raw more")
+
+
+def test_edit_a_note_from_browse(page):
+    page.goto("/browse?q=edit1")
+    page.click(".cards button")
+    _shows(page, "edit1")
+    page.keyboard.press("Space")
+    _shows(page, "bold back")
+    page.keyboard.press("e")
+    _field(page, "Front").fill("edit1 <u>better</u>")
+    _field(page, "Back").press("Space")  # types, rather than flipping the card
+    sent = []
+    page.on("request", lambda r: sent.append(r.url.rsplit("/", 1)[1]) if r.method == "POST" else None)
+    _save(page)
+    assert sent[sent.index("sync"):][:2] == ["sync", "note"]  # a change made on another device is seen first
+    _shows(page, "edit1 better")
+    _shows(page, "bold back")  # still on the answer
+    pw.expect(page.locator(".cards .q")).to_have_text("edit1 better")
+    pw.expect(page.locator("#edit")).to_have_text("Edit")
+    page.reload()
+    pw.expect(page.locator(".cards .q")).to_have_text("edit1 better")
+
+
+def test_edit_warns_and_can_save_anyway(page):
+    page.goto("/browse?q=edit1")
+    page.click(".cards button")
+    _shows(page, "edit1")
+    page.keyboard.press("e")
+    submit, err = page.locator("#editbox [type=submit]"), page.locator("#editbox .err")
+    _field(page, "Front").fill("")
+    submit.click()
+    pw.expect(err).to_have_text("The first field is empty.")
+    pw.expect(submit).to_have_text("Save anyway")
+    _field(page, "Front").fill("edit1 mine")  # a new change is checked again
+    pw.expect(err).to_have_text("")
+    pw.expect(submit).to_have_text("Save")
+    page.evaluate("""async () => {
+        const cid = document.querySelector(".cards button").dataset.cid, url = `/api/cards/${cid}/note`;
+        const note = await (await fetch(url)).json();
+        await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ fields: { Front: [note.fields[0].html, "edit1 phone"] }, tags: null, accept: "" }) }); }""")
+    submit.click()
+    pw.expect(err).to_contain_text("Front changed somewhere else")
+    pw.expect(_field(page, "Front")).to_have_value("edit1 mine")
+    submit.click()
+    pw.expect(page.locator("#editbox")).to_be_hidden()
+    pw.expect(page.locator(".cards .q")).to_have_text("edit1 mine")
+
+
+def test_a_failed_save_keeps_the_edit(page):
+    page.goto("/browse?q=edit1")
+    page.click(".cards button")
+    _shows(page, "edit1")
+    page.keyboard.press("e")
+    _field(page, "Back").fill("typed with care")
+    page.route("**/api/cards/*/note", lambda r: r.abort())
+    page.click("#editbox [type=submit]")
+    pw.expect(page.locator("#editbox .err")).to_have_text("Couldn't save. Try again.")
+    pw.expect(_field(page, "Back")).to_have_value("typed with care")
+    page.unroute("**/api/cards/*/note")
+    _save(page)
+    page.keyboard.press("Space")
+    _shows(page, "typed with care")
+
+
+def test_closing_the_editor_asks_before_losing_changes(page):
+    page.goto("/browse?q=edit1")
+    page.click(".cards button")
+    _shows(page, "edit1")
+    box, asked = page.locator("#editbox"), []
+    page.keyboard.press("e")
+    pw.expect(_field(page, "Front")).to_be_focused()
+    page.keyboard.press("Escape")  # nothing changed: just closes
+    pw.expect(box).to_be_hidden()
+    pw.expect(page.locator("#preview")).to_be_visible()
+    page.keyboard.press("e")
+    _field(page, "Back").fill("oops")
+    answers = [False, False, True]
+
+    def dialog(d):
+        asked.append(d.message)
+        d.accept() if answers.pop(0) else d.dismiss()
+    page.on("dialog", dialog)
+    page.keyboard.press("Escape")
+    page.keyboard.press("Escape")
+    pw.expect(box).to_be_visible()
+    pw.expect(_field(page, "Back")).to_have_value("oops")
+    page.click("#editbox [data-close]")
+    pw.expect(box).to_be_hidden()
+    assert asked == ["Discard your changes?"] * 3
+    page.keyboard.press("e")
+    pw.expect(_field(page, "Back")).not_to_have_value("oops")
+
+
+def test_editing_a_typed_answer_card(page):
+    page.click("a.deck >> text=Editing typed")
+    _shows(page, "edit typed")
+    page.frame_locator("#card").locator("#typeans").fill("wort")
+    page.frame_locator("#card").locator("#typeans").press("Enter")
+    pw.expect(_qa(page).locator(".typeBad").first).to_be_visible()
+    page.click("#menu summary")
+    page.click("[data-action=edit]")
+    page.click("#editbox .side")
+    pw.expect(_draft(page).locator("#typeans")).to_be_visible()
+    _field(page, "Back").press_sequentially("wort", delay=60)  # the preview's own box doesn't take the focus
+    _field(page, "Back").fill("wort")
+    _save(page)
+    pw.expect(_qa(page).locator("#typeans")).to_have_text("wort")  # compared with what was typed before
+    pw.expect(_qa(page).locator(".typeBad")).to_have_count(0)
+
+
+def test_the_editor_fits_a_small_phone(page):
+    page.set_viewport_size({"width": 390, "height": 700})
+    page.goto("/browse?q=edit1")
+    page.click(".cards button")
+    assert page.evaluate("document.querySelector('#preview .tools').scrollWidth") <= 390
+    page.click("#edit")
+    pw.expect(_draft(page)).to_contain_text("edit1")
+    for part in ("#editbox", "#editbox iframe", "#editbox [type=submit]"):
+        box = page.locator(part).bounding_box()
+        assert box["x"] >= 0 and box["x"] + box["width"] <= 390 and box["y"] >= 0 and box["y"] + box["height"] <= 700, part
+    assert page.locator("#editbox iframe").bounding_box()["height"] > 120
 
 
 def test_stats_filters_and_phone_layout(page):

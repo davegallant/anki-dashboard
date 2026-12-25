@@ -15,8 +15,8 @@ illustrations by [Irasutoya](https://www.irasutoya.com/).
 - **Review:** Show answer (Space), then Again / Hard / Good / Easy (1–4).
   Undo (Ctrl+Z) takes back the last answer and R replays the audio.
   The ⋯ menu buries (-), suspends (@), flags, reschedules or resets the card,
-  buries (=) or suspends (!) its whole note, and marks the note (*); those can be
-  undone too. It also shows card info with the review history (I), and opens the
+  buries (=) or suspends (!) its whole note, marks the note (*), and edits its
+  fields and tags with a live preview (E); those can be undone too. It also shows card info with the review history (I), and opens the
   deck in Browse, in a new tab (B).
   Cards use the deck's own templates, styling, media and scripts, and
   type-in-the-answer fields, MathJax formulas, image occlusion and
@@ -27,7 +27,7 @@ illustrations by [Irasutoya](https://www.irasutoya.com/).
   Custom study reviews ahead, goes over forgotten cards or crams by tag.
   Audio plays by itself unless the deck's options say not to.
 - **Browse:** find cards with Anki's search (`tag:verb`, `is:due`), look at both
-  sides and suspend them. Editing stays in desktop Anki.
+  sides, edit their notes and suspend them. Adding notes stays in desktop Anki.
 - **Stats:** reviews and upcoming cards over a month or year, retention, your
   streak and card counts, for everything or one deck.
 - **Settings:** add a shared deck from a direct `.apkg` link (such as a GitHub

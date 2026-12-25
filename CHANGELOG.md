@@ -9,6 +9,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Edit a note's fields and tags while reviewing or in Browse (E), with a preview of
+  the card. It warns about an empty or duplicate first field, cloze mistakes and
+  changes made on another device. Undo takes an edit back while reviewing.
 - Custom study once a deck is done for the day: review ahead, go over forgotten
   cards, or cram, optionally by tag. It uses Anki's own Custom Study Session deck.
 - Card info while reviewing, in the ⋯ menu or with I: the card's dates, interval,
@@ -18,6 +21,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- When Anki needs a full sync, note changes that haven't synced yet are kept, like
+  reviews, instead of being replaced by the server's copy.
 - Reviewing follows the deck's "Don't play audio automatically" option. R and the
   🔊 buttons still play it.
 

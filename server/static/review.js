@@ -80,18 +80,21 @@
 
   // Type in the answer: what was typed, compared with the field by Anki's backend.
   async function typedAnswer(card) {
-    const typed = await typedInCard();
-    try { return (await api("/api/decks/typed", { cid: card.cid, typed })).html; } catch (e) { console.error(e); return ""; }
+    try { return (await api("/api/decks/typed", { cid: card.cid, typed: card.typed || "" })).html; } catch (e) { console.error(e); return ""; }
+  }
+
+  async function showBack(card) {
+    const typed = card.typing ? await typedAnswer(card) : "";
+    if (cur === card) await render(card, card.answer.replace("<!--typeans-->", () => typed), false, media);
   }
 
   async function reveal() {
     if (!cur || revealed) return;
     revealed = true;
     const card = cur;
-    let html = card.answer;
-    if (card.typing) html = html.replace("<!--typeans-->", await typedAnswer(card));
+    if (card.typing) card.typed = await typedInCard();
+    await showBack(card);
     if (cur !== card) return;
-    await render(card, html, false, media);
     play(cur.autoplay ? cur.audio.a : []);
     bar.replaceChildren(...cur.choices.map((c) => button(`r${c.rating}`, c.name, c.interval, () => answer(c.rating))));
   }
@@ -186,6 +189,21 @@
     box.querySelector("[data-close]").addEventListener("click", () => box.close());
     // The keys go back to the card, not to the menu button that opened this.
     box.addEventListener("close", () => document.activeElement.blur());
+  }
+  // The card stays on the side that was showing, with its new text.
+  const editor = noteEditor(async ({ cid, question, answer, audio, typing, marked }) => {
+    if (!cur || cur.cid !== cid) return;
+    Object.assign(cur, { question, answer, audio, typing, marked });
+    showFlag();
+    el("undo").disabled = false;
+    await (revealed ? showBack(cur) : render(cur, question, true, media));
+  });
+  editor.box.addEventListener("close", () => document.activeElement.blur());
+  async function editNote() {
+    closeMenu();
+    if (!cur || busy) return;
+    busy = true;
+    try { await editor.open(cur.cid); } finally { busy = false; }
   }
   function onSubmit(box, send) {
     const submit = box.querySelector("[type=submit]");
@@ -282,6 +300,7 @@
     closeMenu();
     const action = b.dataset.action;
     if (action === "replay") replay();
+    else if (action === "edit") editNote();
     else if (action === "info") showInfo();
     else if (action === "mark") toggleMark();
     else if (action === "due" || action === "reset") reschedule(action);
@@ -302,6 +321,7 @@
     else if (e.key === "@") { e.preventDefault(); setAside("suspend"); }
     else if (e.key === "=") { e.preventDefault(); setAside("bury-note"); }
     else if (e.key === "!") { e.preventDefault(); setAside("suspend-note"); }
+    else if (e.key === "e") { e.preventDefault(); editNote(); }
     else if (e.key === "i") { e.preventDefault(); showInfo(); }
     else if (e.key === "*") { e.preventDefault(); toggleMark(); }
     else if ((e.key === " " || e.key === "Enter") && !revealed) { e.preventDefault(); reveal(); }

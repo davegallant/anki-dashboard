@@ -1,0 +1,27 @@
+#editbox { box-sizing: border-box; width: 1000px; max-width: calc(100vw - 32px); height: 760px; max-height: calc(100dvh - 32px);
+  padding: 20px; overflow: hidden; border: 1px solid var(--sh-line); border-radius: 18px; background: var(--sh-card); color: var(--sh-ink);
+  font-size: 16px; }
+#editbox::backdrop { background: rgba(0,0,0,.45); }
+#editbox form { display: flex; flex-direction: column; height: 100%; }
+#editbox h2 { font-size: 20px; margin: 0 0 12px; }
+#editbox .panes { flex: 1; min-height: 0; display: flex; gap: 16px; }
+#editbox .fields { flex: 1; min-width: 0; margin: 0; padding: 0 4px 0 0; border: 0; overflow-y: auto; }
+#editbox label { display: block; margin: 0 0 12px; }
+#editbox label span { display: block; margin-bottom: 4px; color: var(--sh-mute); font-size: 14px; }
+#editbox :is(textarea, input) { box-sizing: border-box; display: block; width: 100%; font: inherit; font-size: 16px; line-height: 1.4; padding: 8px 10px;
+  border: 2px solid var(--sh-line); border-radius: 10px; background: var(--sh-bg); color: var(--sh-ink); }
+#editbox textarea { resize: vertical; field-sizing: content; min-height: 44px; max-height: 40vh; overflow-wrap: anywhere; }
+#editbox .raw { margin: -8px 0 12px; color: var(--sh-mute); font-size: 13px; }
+#editbox iframe { flex: 1; min-width: 0; border: 1px solid var(--sh-line); border-radius: 12px; background: #fff; }
+:root.dark #editbox iframe { background: #22242b; }
+#editbox .err { margin: 12px 0 0; color: var(--sh-bad); }
+#editbox .err:empty { display: none; }
+#editbox .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+#editbox .side { margin-right: auto; }
+#editbox [hidden] { display: none; }
+@media (max-width: 760px) {
+  #editbox { width: 100vw; max-width: none; height: 100dvh; max-height: none; border: 0; border-radius: 0; padding: 14px; }
+  #editbox .panes { flex-direction: column; gap: 10px; }
+  #editbox iframe { flex: 0 0 34%; width: 100%; box-sizing: border-box; }
+  #editbox .btn { padding: 10px 14px; }
+}

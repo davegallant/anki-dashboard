@@ -105,7 +105,7 @@ def _row_html(r: dict) -> str:
             f'<span class="meta">{html.escape(r["deck"].replace("::", " › "))} · <span class="status">{r["status"]}</span></span></button></li>')
 
 
-PAGE = """<link rel="stylesheet" href="/static/browse.css">
+PAGE = """<link rel="stylesheet" href="/static/browse.css"><link rel="stylesheet" href="/static/editor.css">
 <main class="browse"><h1>🔎 Browse</h1>
 <form class="filters" action="/browse"><input type="search" name="q" value="{query}" maxlength="500" placeholder="Search cards" aria-label="Search cards"
  autocapitalize="off" autocomplete="off" spellcheck="false">
@@ -115,7 +115,7 @@ or <code>prop:lapses&gt;3</code>.</p>
 {error}{count}
 <div class="split"><div><ul class="cards">{rows}</ul>{pager}</div>
 <aside id="preview" hidden><div class="tools"><button class="btn" id="side">Show answer</button>
-<button class="btn" id="replay" title="Replay audio">🔊</button><button class="btn" id="suspend">Suspend</button>
+<button class="btn" id="replay" title="Replay audio">🔊</button><button class="btn" id="edit" title="Edit note (E)">Edit</button><button class="btn" id="suspend">Suspend</button>
 <button class="btn" id="close" aria-label="Close">✕</button></div>
 <iframe id="card" sandbox="allow-scripts" allow="focus-without-user-activation" title="card"></iframe></aside></div>
-</main><script src="/static/card.js"></script><script src="/static/browse.js"></script>"""
+</main><script src="/static/card.js"></script><script src="/static/editor.js"></script><script src="/static/browse.js"></script>"""
