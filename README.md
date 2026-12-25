@@ -1,6 +1,6 @@
 # Anki Dashboard
 
-Anki in the browser, on top of an [Anki sync server](https://docs.ankiweb.net/sync-server.html).
+Review, edit and manage your Anki decks in the browser, on top of an [Anki sync server](https://docs.ankiweb.net/sync-server.html).
 Sign in with a sync server account to see your decks like Anki's main screen,
 review them with Anki's own scheduler, and manage them. Everything goes
 through the sync server, so desktop Anki and AnkiDroid see the same progress.
