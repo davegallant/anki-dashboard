@@ -5,6 +5,7 @@ from datetime import datetime, time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from zoneinfo import ZoneInfo
 
+import pytest
 from starlette.testclient import TestClient
 
 from server import remind
@@ -72,9 +73,49 @@ def test_sends_to_every_address(settings):
         srv.shutdown()
     by_path = {path.rstrip("/"): body for path, body in got}
     assert set(by_path) == {"/a", "/message"}
-    for body in by_path.values():
-        assert body["title"] == "Anki: 1 card due"
-        assert body["message"] == "Hi\nA & B: 1 due\n\nhttps://anki.example.com"
+    assert all(body["title"] == "Anki: 1 card due" for body in by_path.values())
+    assert by_path["/a"]["message"] == "Hi\nA & B: 1 due\n\nhttps://anki.example.com"
+    # Gotify only makes links of Markdown, and only opens the app on a tap when told the address.
+    assert by_path["/message"]["message"] == "Hi  \nA \\& B\\: 1 due\n\n<https://anki.example.com>"
+    assert by_path["/message"]["extras"] == {
+        "client::display": {"contentType": "text/markdown"},
+        "client::notification": {"click": {"url": "https://anki.example.com"}},
+    }
+
+
+def test_gotify_alone_keeps_its_priority_and_path(settings):
+    srv, got, host = _receiver()
+    try:
+        to = replace(settings, notify_urls=f"gotify://{host}/sub/AbCdEfGhIjKlMnO?priority=high&format=markdown",
+                     public_url="https://anki.example.com")
+        remind.send(to, "Anki: 1 card due", "Hi\n1. *Core*_[x]: 1 due")
+    finally:
+        srv.shutdown()
+    [(path, body)] = got
+    assert path == "/sub/message" and body["priority"] == 8
+    assert body["message"] == "Hi  \n1\\. \\*Core\\*\\_\\[x\\]\\: 1 due\n\n<https://anki.example.com>"
+
+
+def test_gotify_without_a_public_url_gets_plain_text(settings):
+    srv, got, host = _receiver()
+    try:
+        remind.send(replace(settings, notify_urls=f"gotify://{host}/AbCdEfGhIjKlMnO"), "Anki: 1 card due", "Hi\nA & B: 1 due")
+    finally:
+        srv.shutdown()
+    [(_, body)] = got
+    assert body["message"] == "Hi\nA & B: 1 due" and "extras" not in body
+
+
+@pytest.mark.parametrize("bad", ["gotify://127.0.0.1:1/AbCdEfGhIjKlMnO", "json://127.0.0.1:1/AbCdEfGhIjKlMnO"])
+def test_one_failed_service_does_not_stop_the_others(settings, caplog, bad):
+    srv, got, host = _receiver()
+    good = f"json://{host}/a" if bad.startswith("gotify") else f"gotify://{host}/ZyXwVuTsRqPoNmL"
+    try:
+        with pytest.raises(RuntimeError):
+            remind.send(replace(settings, notify_urls=f"{bad}, {good}", public_url="https://anki.example.com"), "T", "Hi")
+    finally:
+        srv.shutdown()
+    assert len(got) == 1 and "AbCdEfGhIjKlMnO" not in caplog.text
 
 
 def test_a_failed_send_is_logged_without_the_address(settings, monkeypatch, caplog):

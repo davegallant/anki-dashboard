@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
+import string
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta, timezone
 
@@ -21,6 +23,8 @@ from .settings import Settings
 from .sync import sync
 
 log = logging.getLogger("anki_dashboard.remind")
+
+_MARKDOWN = re.compile(f"[{re.escape(string.punctuation)}]")
 
 
 @dataclass
@@ -66,12 +70,51 @@ def _apprise(settings: Settings):
     return services, services.add(settings.notify_urls)
 
 
+def _send_gotify(service, title: str, body: str, link: str) -> bool:
+    """Post to a Gotify address with a link that can be clicked, and that a tap on the notification opens.
+
+    Apprise's own Gotify service can't set where a tap goes, and Gotify makes links only of Markdown.
+    """
+    import requests  # Apprise's HTTP client, so certificates and proxies work the same
+    text = _MARKDOWN.sub(r"\\\g<0>", body).replace("\n", "  \n")  # two spaces: keep the line break
+    port = f":{service.port}" if service.port else ""
+    try:
+        r = requests.post(
+            f"{service.schema}://{service.host}{port}{service.fullpath}message",
+            json={
+                "title": title,
+                "message": f"{text}\n\n<{link}>",
+                "priority": service.priority,
+                "extras": {
+                    "client::display": {"contentType": "text/markdown"},
+                    "client::notification": {"click": {"url": link}},
+                },
+            },
+            headers={"User-Agent": service.app_id, "X-Gotify-Key": service.token},
+            verify=service.verify_certificate, timeout=service.request_timeout, allow_redirects=service.redirects,
+        )
+    except requests.RequestException as e:  # only its type: the text could hold the token
+        log.warning("couldn't reach Gotify at %s: %s", service.host, type(e).__name__)
+        return False
+    if not r.ok:
+        log.warning("Gotify at %s refused the message: %d", service.host, r.status_code)
+    return r.ok
+
+
 def send(settings: Settings, title: str, body: str) -> None:
-    if settings.public_url:
-        body += f"\n\n{settings.public_url}"
     services, _ = _apprise(settings)
-    if not services.notify(title=title, body=body, body_format="text"):
-        # Apprise's own log lines say which one; the addresses hold passwords, so they stay out of ours.
+    sent = []
+    if link := settings.public_url:
+        from apprise.plugins.gotify import NotifyGotify
+        every = list(services)
+        sent = [_send_gotify(s, title, body, link) for s in every if isinstance(s, NotifyGotify)]
+        services.clear()
+        services.add([s for s in every if not isinstance(s, NotifyGotify)])
+        body += f"\n\n{link}"
+    if len(services) or not sent:
+        sent.append(services.notify(title=title, body=body, body_format="text"))
+    if not all(sent):
+        # The log lines above say which one; the addresses hold passwords, so they stay out of ours.
         raise RuntimeError("not every service in ANKI_DASHBOARD_NOTIFY_URLS took the message")
 
 

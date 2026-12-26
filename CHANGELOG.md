@@ -36,6 +36,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- The link in Gotify reminders can be clicked, and tapping the notification opens the app
+  again. Both need `ANKI_DASHBOARD_PUBLIC_URL`.
 - Syncing a large media folder through the built-in sync server no longer fails partway
   with "stream failure".
 - Changing the sync server's address now takes effect for people who are already signed in.

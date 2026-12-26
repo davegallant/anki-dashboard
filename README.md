@@ -153,7 +153,7 @@ nothing is due.
 | `ANKI_DASHBOARD_REMIND_USERS` | unset | comma-separated accounts (each must have signed in once) |
 | `ANKI_DASHBOARD_REMIND_AT` | `18:00` | comma-separated times, e.g. `08:00,18:00` |
 | `ANKI_DASHBOARD_TZ` | `UTC` | your time zone, e.g. `America/Toronto`: when Anki's day rolls over (4 AM) and the reminder times |
-| `ANKI_DASHBOARD_PUBLIC_URL` | unset | link to this app, added to each reminder |
+| `ANKI_DASHBOARD_PUBLIC_URL` | unset | link to this app, added to each reminder. With Gotify, tapping the notification opens it too |
 
 ## Development
 
