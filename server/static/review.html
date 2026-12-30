@@ -35,8 +35,7 @@
   </details>
 </header>
 <iframe id="card" sandbox="allow-scripts" allow="focus-without-user-activation" title="card"></iframe>
-<div id="done" hidden><p>All done for now 🎉</p><button id="more" class="btn primary" hidden>Add 10 more new cards today</button>
-  <button id="custom" class="btn" hidden>Custom study…</button></div>
+<div id="done" hidden><p>✅ All done for now</p><button id="custom" class="btn" hidden>Custom study</button></div>
 <footer id="bar"></footer>
 <dialog id="duebox" aria-labelledby="duetitle"><form method="dialog">
   <h2 id="duetitle">Set due date</h2>
@@ -62,11 +61,12 @@
 <dialog id="studybox" aria-labelledby="studytitle"><form method="dialog">
   <h2 id="studytitle">Custom study</h2>
   <div class="kinds" role="radiogroup" aria-labelledby="studytitle">
+    <label id="morekind"><input type="radio" name="kind" value="more" autocomplete="off">Increase today's new card limit</label>
+    <label><input type="radio" name="kind" value="forgot" autocomplete="off">Review forgotten cards</label>
     <label><input type="radio" name="kind" value="ahead" autocomplete="off" checked>Review ahead</label>
-    <label><input type="radio" name="kind" value="forgot" autocomplete="off">Forgotten cards</label>
     <label><input type="radio" name="kind" value="cram" autocomplete="off">Cram</label>
   </div>
-  <label><span id="amountlabel"></span><input type="number" name="amount" required autocomplete="off"></label>
+  <label><span id="amountlabel"></span><span class="amount"><input type="number" name="amount" required autocomplete="off"><span id="amountunit"></span></span></label>
   <p id="studynote" class="note"></p>
   <fieldset id="studytags"><legend>Only these tags</legend><div></div></fieldset>
   <p class="err" role="alert"></p>

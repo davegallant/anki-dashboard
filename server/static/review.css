@@ -28,6 +28,7 @@ dialog h2 { font-size: 20px; margin: 0 0 12px; }
 dialog label { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 dialog input:not([type=radio], [type=checkbox]) { font: inherit; width: 110px; box-sizing: border-box; padding: 8px 10px;
   border: 2px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); }
+dialog .amount { display: flex; align-items: center; gap: 8px; }
 dialog .note { color: var(--soft); font-size: 14px; } dialog .err { color: var(--sh-bad); } dialog .err:empty { display: none; }
 dialog :is(.kinds, #studytags) label { justify-content: flex-start; flex-wrap: nowrap; padding: 6px 0; overflow-wrap: anywhere; }
 dialog .kinds { margin-bottom: 10px; }
@@ -48,7 +49,7 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top
 #card { flex: 1; width: 100%; border: 0; background: #fff; }
 :root.dark #card { background: #22242b; }
 #done { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; font-size: 22px; }
-#done p { margin: 0 0 8px; }
+#done p { margin: 0 0 8px; font-size: 30px; }
 #done[hidden], #done [hidden] { display: none; }
 footer { display: flex; gap: 8px; justify-content: center; padding: 10px; border-top: 1px solid var(--line); }
 footer button { font: inherit; font-size: 18px; min-height: 56px; min-width: 88px; border: 0; border-radius: 14px;

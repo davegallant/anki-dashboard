@@ -399,11 +399,11 @@ def create_app(settings: Settings) -> Starlette:
         return {"ok": True}
 
     def api_deck_more(col, body, request):
-        did = body.get("did")
-        if not isinstance(did, int):
-            return JSONResponse({"error": "bad deck"}, status_code=400)
+        did, amount = body.get("did"), body.get("amount", 10)
+        if type(did) is not int or type(amount) is not int or not 1 <= amount <= 9999:
+            return JSONResponse({"error": "bad deck or amount"}, status_code=400)
         try:
-            return {"limit": more_today(col, did)}
+            return {"limit": more_today(col, did, amount)}
         except ValueError as e:
             return JSONResponse({"error": str(e)}, status_code=404)
 

@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-29
+
 ### Added
 
 - An optional built-in sync server: set `ANKI_DASHBOARD_SYNC_USERS` and Anki's official
@@ -27,12 +29,18 @@ All notable changes to this project are documented here. The format follows
 - Edit a note's fields and tags while reviewing or in Browse (E), with a preview of
   the card. It warns about an empty or duplicate first field, cloze mistakes and
   changes made on another device. Undo takes an edit back while reviewing.
-- Custom study once a deck is done for the day: review ahead, go over forgotten
-  cards, or cram, optionally by tag. It uses Anki's own Custom Study Session deck.
+- Custom study once a deck is done for the day: increase today's new card limit,
+  review ahead, go over forgotten cards, or cram, optionally by tag. It uses Anki's
+  own Custom Study Session deck.
 - Card info while reviewing, in the ⋯ menu or with I: the card's dates, interval,
   ease or FSRS memory, and its review history.
 - More in the review page's ⋯ menu: mark the note (`*`), bury (`=`) or suspend
   (`!`) all of its cards, set a due date, and reset the card. Undo takes each back.
+
+### Changed
+
+- The review completion screen uses a checkmark and opens Custom Study, where the
+  new-card limit option is grouped with the other study choices.
 
 ### Fixed
 

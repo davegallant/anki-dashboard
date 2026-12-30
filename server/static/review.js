@@ -41,13 +41,6 @@
     }
   }
 
-  el("more").addEventListener("click", async () => {
-    el("more").disabled = true;
-    try { await api("/api/decks/more", { did: Number(DID) }); } finally { el("more").disabled = false; }
-    doneBox.hidden = true; frame.hidden = false;
-    load();
-  });
-
   async function next() {
     const r = await api(`/api/decks/${DID}/next`);
     setCounts(r.counts, r.card && r.card.queue);
@@ -59,7 +52,7 @@
     el("menu").classList.toggle("none", !cur);
     if (!cur) {
       frame.hidden = true; doneBox.hidden = false; bar.replaceChildren();
-      el("more").hidden = !r.more;
+      el("morekind").hidden = !r.more;
       el("custom").hidden = !r.custom;
       return;
     }
@@ -238,8 +231,9 @@
 
   // Custom study: each kind's amount, and what it does to the schedule.
   const STUDY = {
-    ahead: { label: "Days ahead", value: 1, max: 365, note: "Cards due soon, reviewed early. Answers reschedule them." },
+    more: { label: "Increase today's new card limit by", value: 10, max: 9999, note: "Add more new cards to this deck today." },
     forgot: { label: "Days to look back", value: 1, max: 30, note: "Cards you answered Again. Answers don't change when cards are next due." },
+    ahead: { label: "Days ahead", value: 1, max: 365, note: "Cards due soon, reviewed early. Answers reschedule them." },
     cram: { label: "Cards at most", value: 100, max: 9999, note: "Any cards, in random order. Answers don't change when they are next due." },
   };
   const study = el("studybox").querySelector("form").elements;
@@ -247,6 +241,7 @@
   function showKind() {
     const kind = STUDY[study.kind.value];
     el("amountlabel").textContent = kind.label;
+    el("amountunit").textContent = ["more", "cram"].includes(study.kind.value) ? "cards" : "days";
     el("studynote").textContent = kind.note;
     Object.assign(study.amount, { min: 1, max: kind.max, value: kind.value });
     el("studytags").hidden = study.kind.value !== "cram" || !studyTags.length;
@@ -263,12 +258,20 @@
       label.append(check, tag);
       return label;
     }));
+    study.kind.value = el("morekind").hidden ? "ahead" : "more";
     openDialog(el("studybox"));
     showKind();
   });
   onSubmit(el("studybox"), async () => {
     const kind = study.kind.value;
     const tags = kind === "cram" ? [...el("studytags").querySelectorAll(":checked")].map((c) => c.value) : [];
+    if (kind === "more") {
+      await api("/api/decks/more", { did: Number(DID), amount: Number(study.amount.value) });
+      el("studybox").close();
+      doneBox.hidden = true; frame.hidden = false;
+      load();
+      return;
+    }
     const { did } = await api(`/api/decks/${DID}/study`, { kind, amount: Number(study.amount.value), tags });
     location.href = `/study/deck/${did}`;
   });
