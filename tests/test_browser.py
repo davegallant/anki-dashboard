@@ -174,7 +174,7 @@ def _answer(page, key="4"):
 
 
 def test_sync_widget_appears_once_and_is_pinned_on_signed_in_pages(page):
-    page.goto("/stats")
+    page.goto("/")
     pw.expect(page.locator("#syncbox")).to_have_count(1)
     pw.expect(page.get_by_role("button", name="Sync now")).to_have_count(1)
     assert page.locator("#syncbox").evaluate("(el) => getComputedStyle(el).position") == "fixed"
@@ -189,9 +189,15 @@ def test_sync_widget_appears_once_and_is_pinned_on_signed_in_pages(page):
     assert widget_box["y"] + widget_box["height"] <= page.locator("#bar").bounding_box()["y"]
 
 
+@pytest.mark.parametrize("path", ["/browse", "/stats", "/settings"])
+def test_inner_pages_have_no_sync_widget(page, path):
+    page.goto(path)
+    pw.expect(page.locator("#syncbox")).to_have_count(0)
+
+
 def test_sync_widget_runs_sync_from_regular_page(page):
     page.set_viewport_size({"width": 320, "height": 568})
-    page.goto("/stats")
+    page.goto("/")
     current = int(page.locator("#syncbox").get_attribute("data-last-sync"))
     next_sync = current + 1
     page.route("**/api/sync", lambda route: route.fulfill(json={
@@ -790,7 +796,6 @@ def test_browse_preview_and_suspend(page):
     pw.expect(page.locator(".cards .status")).to_have_text("Suspended")
     last_synced = completed.value.json()["last_synced"]
     assert last_synced
-    pw.expect(page.locator("#syncbox")).to_have_attribute("data-last-sync", str(last_synced))
     page.keyboard.press("Escape")
     pw.expect(page.locator("#preview")).to_be_hidden()
 

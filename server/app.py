@@ -474,7 +474,7 @@ def create_app(settings: Settings) -> Starlette:
 
     def inner_page(user: str, title: str, body: str) -> str:
         return SHELL.format(lang="en", title=f"Anki Dashboard · {title}", banner=NAV.format(back=BACK, user=html.escape(user)),
-                            body=body, shim="", footer=app_footer(user))
+                            body=body, shim="", footer=footer)
 
     def settings_html(user: str, body: str) -> str:
         return inner_page(user, "Settings", body)

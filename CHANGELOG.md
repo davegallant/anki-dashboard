@@ -7,6 +7,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.1] - 2027-01-01
+
+### Fixed
+
+- Remove the sync widget from Browse, Stats and Settings so it no longer
+  overlaps page content. Sync remains available on the deck list and review.
+
 ## [0.6.0] - 2027-01-01
 
 ### Added
@@ -188,7 +195,8 @@ First release: Anki in the browser on top of an Anki sync server.
 - Showing the answer no longer lags on decks with large fonts: the card frame
   loads once, so deck fonts download once instead of on every card.
 
-[Unreleased]: https://github.com/davegallant/anki-dashboard/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/davegallant/anki-dashboard/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/davegallant/anki-dashboard/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/davegallant/anki-dashboard/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/davegallant/anki-dashboard/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/davegallant/anki-dashboard/compare/v0.3.1...v0.4.0

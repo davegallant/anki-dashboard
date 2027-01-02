@@ -60,7 +60,7 @@
       const status = row(card.cid)?.querySelector(".status");
       if (status) status.textContent = r.status;
       if (cur === card) el("suspend").textContent = card.suspended ? "Unsuspend" : "Suspend";
-      window.syncWidget.requestSync().catch(() => {});
+      api("/api/sync", {}).catch(() => {});
     } finally { el("suspend").disabled = false; }
   });
 
@@ -76,7 +76,7 @@
     }
     const mine = ++asked, card = await api(`/api/cards/${cid}`);
     if (mine === asked) { cur = card; await show(); }
-    window.syncWidget.requestSync().catch(() => {});
+    api("/api/sync", {}).catch(() => {});
   });
   function edit() { if (cur) editor.open(cur.cid).catch(console.error); }
   el("edit").addEventListener("click", edit);

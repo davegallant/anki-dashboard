@@ -91,7 +91,7 @@ window.noteEditor = (onSaved, reviewId) => {
     let r;
     try {
       // A pre-save sync during review could clear Undo. Ask before saving without it.
-      const sync = reviewId ? { status: "deferred" } : await window.syncWidget.requestSync().catch(() => ({}));
+      const sync = reviewId ? { status: "deferred" } : await api("/api/sync", {}).catch(() => ({}));
       if (sync.status === "deferred" && !skipSyncCheck) {
         skipSyncCheck = true;
         warn("Couldn't check for changes from another device while review is open. Saving may replace those changes.");
