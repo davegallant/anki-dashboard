@@ -7,6 +7,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2027-01-01
+
+### Added
+
+- A pinned sync button and the last successful sync time on signed-in pages.
+- A "Sync complete" toast after a successful manual sync or after returning
+  to the deck list from a finished review. The toast respects reduced motion.
+
+### Changed
+
+- Review no longer syncs every tenth answer or when the review page closes.
+  Background sync waits while a review is open so it won't clear Undo.
+- If review pauses the note editor's pre-save sync, it asks before saving
+  without checking for changes from another device.
+
+### Fixed
+
+- The deck list retries a sync that was paused during review and clears the
+  pause banner when syncing is no longer deferred.
+- Deck imports report when their sync has been deferred.
+
 ## [0.5.0] - 2026-12-29
 
 ### Added
@@ -167,7 +188,9 @@ First release: Anki in the browser on top of an Anki sync server.
 - Showing the answer no longer lags on decks with large fonts: the card frame
   loads once, so deck fonts download once instead of on every card.
 
-[Unreleased]: https://github.com/davegallant/anki-dashboard/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/davegallant/anki-dashboard/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/davegallant/anki-dashboard/compare/v0.5.0...v0.6.0
+[0.5.0]: https://github.com/davegallant/anki-dashboard/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/davegallant/anki-dashboard/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/davegallant/anki-dashboard/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/davegallant/anki-dashboard/compare/v0.2.1...v0.3.0

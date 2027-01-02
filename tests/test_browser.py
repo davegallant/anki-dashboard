@@ -42,6 +42,7 @@ def _seed(path, media, endpoint):
         add("Counts", f"count{i}")
         add("Errors", f"error{i}")
     add("Browsing", "browsing")
+    add("Sync finish", "one card")
     add("Math", r"Area \(\pi r^2\) \(\ce{H2O}\)", r"\[\frac13\]")
     spoken = col.models.copy(basic)
     spoken["tmpls"][0]["qfmt"] = "{{tts en_US:Front}} {{Front}}"
@@ -139,7 +140,16 @@ def page(browser, base):
     page.fill("input[name=password]", "pw")
     page.click("form button")
     page.wait_for_selector("a.deck")
+    review_ids = set()
+
+    def remember_review(request):
+        if request.url.endswith("/api/decks/review/active"):
+            review_ids.add(request.post_data_json["id"])
+
+    page.on("request", remember_review)
     yield page
+    for review_id in review_ids:
+        page.request.post("/api/decks/review/end", data={"id": review_id})
     context.close()
 
 
@@ -163,16 +173,237 @@ def _answer(page, key="4"):
     page.wait_for_function("!document.querySelector('#bar .r1')")
 
 
-def test_undo_every_answer_even_right_after_a_sync(page):
+def test_sync_widget_appears_once_and_is_pinned_on_signed_in_pages(page):
+    page.goto("/stats")
+    pw.expect(page.locator("#syncbox")).to_have_count(1)
+    pw.expect(page.get_by_role("button", name="Sync now")).to_have_count(1)
+    assert page.locator("#syncbox").evaluate("(el) => getComputedStyle(el).position") == "fixed"
+
+    page.goto("/")
     _open(page, "Undo")
-    for i in range(7):
-        _shows(page, f"undo{i:02}")
+    pw.expect(page.locator("#syncbox")).to_have_count(1)
+    pw.expect(page.get_by_role("button", name="Sync now")).to_have_count(1)
+    widget = page.locator("#syncbox")
+    assert widget.evaluate("(el) => getComputedStyle(el).position") == "fixed"
+    widget_box = widget.bounding_box()
+    assert widget_box["y"] + widget_box["height"] <= page.locator("#bar").bounding_box()["y"]
+
+
+def test_sync_widget_runs_sync_from_regular_page(page):
+    page.set_viewport_size({"width": 320, "height": 568})
+    page.goto("/stats")
+    current = int(page.locator("#syncbox").get_attribute("data-last-sync"))
+    next_sync = current + 1
+    page.route("**/api/sync", lambda route: route.fulfill(json={
+        "status": "normal", "last_synced": next_sync,
+    }))
+    page.get_by_role("button", name="Sync now").click()
+    pw.expect(page.locator("#sync-toast")).to_contain_text("Sync complete")
+    pw.expect(page.locator("#sync-toast")).to_have_class("success")
+    pw.expect(page.locator("#sync-status")).to_contain_text("Last synced")
+    assert page.locator("#syncbox").get_attribute("data-last-sync") == str(next_sync)
+    box = page.locator("#syncbox").bounding_box()
+    toast = page.locator("#sync-toast").bounding_box()
+    assert box["x"] >= 0 and box["x"] + box["width"] <= 320
+    assert toast["x"] >= 0 and toast["x"] + toast["width"] <= 320
+    assert toast["y"] + toast["height"] < box["y"]
+
+
+def test_review_does_not_auto_sync_after_eleven_answers(page):
+    _open(page, "Undo")
+    sync_requests = []
+    page.route("**/api/sync", lambda route: (
+        sync_requests.append(route.request.post_data_json),
+        route.fulfill(json={"status": "normal", "last_synced": 1}),
+    ))
+    for _ in range(11):
         _answer(page)
-        _shows(page, f"undo{i + 1:02}")
-        _qa(page).click()  # keys work from inside the card too
-        page.keyboard.press("Control+z")
-        _shows(page, f"undo{i:02}")
-        _answer(page)  # two answers a card, so the sync before the 11th comes right before one that is undone
+    assert sync_requests == []
+    pw.expect(page.locator("#undo")).to_be_enabled()
+
+
+def test_review_manual_sync_clears_undo_and_reports_success(page):
+    _open(page, "Undo")
+    initial_timestamp = page.locator("body").get_attribute("data-last-sync")
+    assert initial_timestamp and initial_timestamp.isdigit()
+    sync_button = page.get_by_role("button", name="Sync now")
+    pw.expect(sync_button).to_have_text("↻")
+    assert sync_button.evaluate("(button) => getComputedStyle(button.parentElement).position") == "fixed"
+    pw.expect(page.locator("#sync-status")).to_contain_text("Last synced")
+    pw.expect(page.locator("#sync-status")).to_have_attribute(
+        "title", re.compile("Syncing clears Undo history")
+    )
+    _answer(page)
+    pw.expect(page.locator("#undo")).to_be_enabled()
+    with page.expect_response("**/api/sync") as done:
+        sync_button.click()
+    assert done.value.json()["status"] in ("none", "normal", "uploaded", "downloaded")
+    timestamp = done.value.json()["last_synced"]
+    assert isinstance(timestamp, int)
+    pw.expect(page.locator("#sync-status")).to_contain_text("Last synced")
+    pw.expect(page.locator("#sync-toast")).to_have_text("Sync complete")
+    pw.expect(page.locator("#sync-toast")).to_have_class("success")
+    pw.expect(page.locator("#undo")).to_be_disabled()
+    assert page.locator("body").get_attribute("data-last-sync") == initial_timestamp
+    page.reload()
+    page.wait_for_selector("#bar .show")
+    pw.expect(page.locator("#sync-status")).to_contain_text("Last synced")
+    assert page.locator("body").get_attribute("data-last-sync") == str(timestamp)
+
+
+def test_review_sync_icon_is_compact_with_full_touch_target(page):
+    _open(page, "Undo")
+    button = page.get_by_role("button", name="Sync now")
+    assert button.evaluate("(el) => getComputedStyle(el).fontSize") == "18px"
+    box = button.bounding_box()
+    assert box["width"] >= 44 and box["height"] >= 44
+
+
+def test_finished_review_shows_sync_complete_on_return_to_decks(page):
+    page.emulate_media(reduced_motion="no-preference")
+    _open(page, "Sync finish")
+    _answer(page)
+    pw.expect(page.locator("#done")).to_be_visible()
+    pw.expect(page.locator("#undo")).to_be_enabled()
+    pw.expect(page.locator("#sync-toast")).to_be_hidden()
+
+    page.get_by_role("link", name="← Decks").click()
+    toast = page.locator("#sync-toast")
+    pw.expect(toast).to_be_visible()
+    pw.expect(toast).to_have_text("Sync complete")
+    assert toast.evaluate("""el => {
+      const [animation] = el.getAnimations();
+      if (!animation) return false;
+      animation.pause();
+      const { duration } = animation.effect.getTiming();
+      const [entering, visible, leaving] = [200, duration / 2, duration - 200].map(time => {
+        animation.currentTime = time;
+        return Number(getComputedStyle(el).opacity);
+      });
+      return entering > 0 && entering < 0.8 && visible === 1 && leaving > 0 && leaving < 0.8;
+    }""")
+    toast.evaluate("el => el.getAnimations()[0].finish()")
+    pw.expect(toast).to_be_hidden()
+    page.reload()
+    pw.expect(toast).to_be_hidden()
+
+
+@pytest.mark.parametrize(
+    ("status", "message"),
+    [("offline", "Offline"), ("conflict", "full sync")],
+)
+def test_review_manual_sync_reports_failure_without_success(page, status, message):
+    _open(page, "Undo")
+    page.route("**/api/sync", lambda route: route.fulfill(json={
+        "status": status,
+        "last_synced": int(page.locator("body").get_attribute("data-last-sync")),
+    }))
+    page.click("#sync")
+    pw.expect(page.locator("#sync-toast")).to_contain_text(message)
+    pw.expect(page.locator("#sync-toast")).to_have_class("error")
+    pw.expect(page.locator("#sync-status")).to_contain_text("Last synced")
+
+
+def test_review_manual_sync_disables_button_while_in_flight(page):
+    _open(page, "Undo")
+    page.add_init_script("""
+      const realFetch = window.fetch.bind(window);
+      window.fetch = (input, init) => {
+        if (String(input) === "/api/sync") return new Promise(resolve => {
+          window.__finishSync = () => resolve(new Response(
+            JSON.stringify({status: "normal", last_synced: Number(document.body.dataset.lastSync)}),
+            {headers: {"Content-Type": "application/json"}}
+          ));
+        });
+        return realFetch(input, init);
+      };
+    """)
+    page.reload()
+    page.wait_for_selector("#bar .show")
+    page.click("#sync")
+    pw.expect(page.locator("#sync-status")).to_contain_text("Syncing")
+    pw.expect(page.locator("#sync")).to_be_disabled()
+    page.evaluate("window.__finishSync()")
+    pw.expect(page.locator("#sync")).to_be_enabled()
+
+
+def test_review_sync_button_activates_with_space_while_card_unrevealed(page):
+    _open(page, "Undo")
+    page.route("**/api/sync", lambda route: route.fulfill(json={
+        "status": "normal",
+        "last_synced": int(page.locator("body").get_attribute("data-last-sync")),
+    }))
+    sync_button = page.get_by_role("button", name="Sync now")
+    sync_button.focus()
+    with page.expect_response("**/api/sync"):
+        page.keyboard.press("Space")
+    pw.expect(page.locator("#sync-toast")).to_contain_text("Sync complete")
+
+
+def test_review_pagehide_does_not_sync(page):
+    page.add_init_script("""const sendBeacon = navigator.sendBeacon.bind(navigator);
+    navigator.sendBeacon = (url, body) => {
+      sessionStorage.setItem("pagehide-beacon", String(url));
+      return sendBeacon(url, body);
+    };""")
+    _open(page, "Undo")
+    syncs = []
+    page.on("request", lambda request: syncs.append(request) if request.url.endswith("/api/sync") else None)
+    page.reload()
+    page.wait_for_selector("#bar .show")
+    assert page.evaluate('sessionStorage.getItem("pagehide-beacon")') == "/api/decks/review/end"
+    assert not syncs
+
+
+def test_review_releases_sync_on_cache_entry_and_renews_on_restore(page):
+    with page.expect_response("**/api/decks/review/active") as heartbeat:
+        _open(page, "Undo")
+    first = heartbeat.value.request.post_data_json
+    pw.expect(page.locator("#bar .show")).to_be_visible()
+    page.evaluate("""navigator.sendBeacon = () => false""")
+    with page.expect_response("**/api/decks/review/end") as ended:
+        page.evaluate("""dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }))""")
+    assert ended.value.ok
+    assert page.request.post("/api/sync").json()["status"] == "none"
+
+    with page.expect_response("**/api/decks/review/active") as heartbeat:
+        page.evaluate("""dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))""")
+    assert heartbeat.value.request.post_data_json["id"] != first["id"]
+    assert heartbeat.value.ok
+    assert page.request.post("/api/sync").json()["status"] == "deferred"
+
+
+def test_dashboard_retries_deferred_sync_and_clears_banner(page):
+    page.add_init_script("""if (location.pathname.startsWith("/study/deck/")) {
+      navigator.sendBeacon = url => {
+        sessionStorage.setItem("reviewEndUrl", url);
+        return true;
+      };
+    }""")
+    with page.expect_response("**/api/decks/review/active") as heartbeat:
+        _open(page, "Undo")
+    review = heartbeat.value.request.post_data_json
+    try:
+        with page.expect_response("**/api/sync") as retry:
+            page.goto("/")
+        assert retry.value.json()["status"] == "deferred"
+        pw.expect(page.locator(".banner")).to_have_text("Sync paused while review is open.")
+        assert page.evaluate("sessionStorage.reviewEndUrl") == "/api/decks/review/end"
+    finally:
+        assert page.request.post("/api/decks/review/end", data=review).ok
+    pw.expect(page.locator(".banner")).to_have_count(0, timeout=10000)
+
+
+def test_dashboard_replaces_pause_banner_when_sync_reports_conflict(page):
+    review = {"id": "other-review"}
+    assert page.request.post("/api/decks/review/active", data=review).ok
+    page.route("**/api/sync", lambda route: route.fulfill(json={"status": "conflict"}))
+    try:
+        page.goto("/")
+        pw.expect(page.locator("#sync-toast")).to_contain_text("full sync")
+        pw.expect(page.get_by_text("Sync paused while review is open.")).to_have_count(0)
+    finally:
+        assert page.request.post("/api/decks/review/end", data=review).ok
 
 
 def test_a_rating_key_counts_before_the_card_has_flipped(page):
@@ -554,8 +785,12 @@ def test_browse_preview_and_suspend(page):
     _shows(page, "undo13")
     page.keyboard.press("Space")
     _shows(page, "back")
-    page.click("#suspend")
+    with page.expect_response("**/api/sync") as completed:
+        page.click("#suspend")
     pw.expect(page.locator(".cards .status")).to_have_text("Suspended")
+    last_synced = completed.value.json()["last_synced"]
+    assert last_synced
+    pw.expect(page.locator("#syncbox")).to_have_attribute("data-last-sync", str(last_synced))
     page.keyboard.press("Escape")
     pw.expect(page.locator("#preview")).to_be_hidden()
 
@@ -592,6 +827,9 @@ def test_edit_a_note_while_reviewing(page):
     page.click("#editbox .side")
     pw.expect(_draft(page)).not_to_contain_text("new")
     _field(page, "Tags").fill("marked verb")
+    _field(page, "Tags").press("Control+Enter")
+    pw.expect(box.locator(".err")).to_contain_text("Couldn't check for changes from another device")
+    _shows(page, "bold back")  # the first submit cannot save without the check
     _field(page, "Tags").press("Control+Enter")
     pw.expect(box).to_be_hidden()
     _shows(page, "back 1234 er")
@@ -726,6 +964,8 @@ def test_editing_a_typed_answer_card(page):
     pw.expect(_draft(page).locator("#typeans")).to_be_visible()
     _field(page, "Back").press_sequentially("wort", delay=60)  # the preview's own box doesn't take the focus
     _field(page, "Back").fill("wort")
+    page.click("#editbox [type=submit]")
+    pw.expect(page.locator("#editbox .err")).to_contain_text("Couldn't check for changes from another device")
     _save(page)
     pw.expect(_qa(page).locator("#typeans")).to_have_text("wort")  # compared with what was typed before
     pw.expect(_qa(page).locator(".typeBad")).to_have_count(0)

@@ -64,6 +64,7 @@ MEDIA_HEADERS = {"Content-Security-Policy": "default-src 'none'; style-src 'unsa
                  "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=86400"}
 # Signed media links last this long; each card fetch hands out a fresh one.
 MEDIA_TOKEN_AGE = 12 * 3600
+REVIEW_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 # Top bar: back to the deck list on the left (on inner pages); Browse, Stats, Settings and who is signed in on the right.
 NAV = ('<nav class="topbar"><span class="left">{back}</span>'
        '<span class="side"><a href="/browse" class="tab">🔎<span class="lbl"> Browse</span></a><a href="/stats" class="tab">📊<span class="lbl"> Stats</span></a><a href="/settings" class="tab">⚙️<span class="lbl"> Settings</span></a><span class="who">👤 {user}</span>' + TOGGLE +
@@ -72,7 +73,8 @@ NAV = ('<nav class="topbar"><span class="left">{back}</span>'
 BACK = '<a href="/" class="tab">← Decks</a>'
 SHELL = """<!doctype html><html lang="{lang}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{title}</title><link rel="icon" href="/static/favicon.svg" type="image/svg+xml">""" + THEME_HEAD.replace("{", "{{").replace("}", "}}") + """</head><body>{banner}{body}{shim}{footer}</body></html>"""
+ <title>{title}</title><link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+ <link rel="stylesheet" href="/static/sync-widget.css">""" + THEME_HEAD.replace("{", "{{").replace("}", "}}") + """</head><body>{banner}{body}{shim}{footer}</body></html>"""
 FOOTER = ('<footer style="text-align:center;font:12px sans-serif;opacity:.5;padding:16px 16px 24px">'
           '{}</footer>')
 BANNER = '<div class="banner">{}</div>'
@@ -97,6 +99,20 @@ def create_app(settings: Settings) -> Starlette:
     store = ProfileStore(settings)
     footer = FOOTER.format(f"{html.escape(settings.version)} · Anki {anki_version}")
     sync_server = SyncServer(settings) if settings.sync_users else None
+
+    def sync_widget(user: str, sync_complete: bool = False) -> str:
+        last_sync = store.last_synced(user) or ""
+        show_toast = " data-show-on-load" if sync_complete else ""
+        return (f'<div id="syncbox" data-last-sync="{last_sync}">'
+                '<button id="sync" type="button" aria-label="Sync now" '
+                'title="Sync now; syncing clears Undo">↻</button>'
+                '<span id="sync-status" role="status" aria-live="polite" '
+                'title="Syncing clears Undo history."></span></div>'
+                f'<div id="sync-toast" role="status" aria-live="polite" aria-atomic="true"{show_toast} hidden></div>'
+                '<script src="/static/sync-widget.js"></script>')
+
+    def app_footer(user: str, sync_complete: bool = False) -> str:
+        return footer + sync_widget(user, sync_complete)
 
     def media_root(user: str | None) -> Path | None:
         """The signed-in profile's synced media, else ANKI_DASHBOARD_MEDIA_DIR (local dev)."""
@@ -129,7 +145,9 @@ def create_app(settings: Settings) -> Starlette:
     def synced(user: str) -> str:
         """Sync on page load; the banner to show when it can't."""
         try:
-            sync(store, settings, user)
+            status = sync(store, settings, user)
+            if status == "deferred":
+                return '<div class="banner" id="sync-deferred">Sync paused while review is open.</div>'
         except SyncConflict:
             return BANNER.format("This account needs a full sync from desktop Anki. Studying still works here.")
         except Exception as e:  # sync server unreachable, ...
@@ -147,19 +165,20 @@ def create_app(settings: Settings) -> Starlette:
         with store.open_col(user) as col:
             decks = other_decks(col)
             studied = studied_today(col)
-        nav = NAV.format(back="", user=html.escape(user))
         if not decks:
-            return banner + nav, ('<p style="font-size:20px;padding:24px;text-align:center">No decks in this account yet. '
-                                  '<a href="/settings">Add a deck</a></p>')
-        return banner + nav, deck_list_html(decks, studied)
+            return banner, ('<p style="font-size:20px;padding:24px;text-align:center">No decks in this account yet. '
+                            '<a href="/settings">Add a deck</a></p>')
+        return banner, deck_list_html(decks, studied)
 
     async def home(request: Request):
         user = request.session.get("user")
         if not user or not store.exists(user):
             return RedirectResponse("/login", status_code=302)
         banner, body = await run_in_threadpool(deck_home, user)
-        return HTMLResponse(SHELL.format(lang="en", title="Anki Dashboard", banner=banner, body=body, shim="",
-                                         footer=footer))
+        nav = NAV.format(back="", user=html.escape(user))
+        sync_complete = not banner and request.query_params.get("review") == "finished"
+        return HTMLResponse(SHELL.format(lang="en", title="Anki Dashboard", banner=banner + nav, body=body, shim="",
+                                         footer=app_footer(user, sync_complete)))
 
     login_limit = LoginLimit()
 
@@ -229,9 +248,12 @@ def create_app(settings: Settings) -> Starlette:
             if not user:
                 return JSONResponse({"error": "signed out"}, status_code=401)
             body = await request.json() if request.method == "POST" else {}
+            review_id = request.headers.get("X-Review-Id", "")
 
             def run():
                 with store.open_col(user) as col:
+                    if REVIEW_ID_RE.fullmatch(review_id):
+                        store.review_heartbeat(user, review_id)
                     return fn(col, body, request)
             try:
                 out = await run_in_threadpool(run)
@@ -262,11 +284,38 @@ def create_app(settings: Settings) -> Starlette:
         title = await run_in_threadpool(name)
         if title is None:
             return RedirectResponse("/", status_code=302)
+        last_sync = store.last_synced(user) or ""
         return HTMLResponse(REVIEW_HTML.replace("{did}", str(did)).replace("{title}", html.escape(title))
+                            .replace("{last_sync}", str(last_sync))
                             .replace("</head>", THEME_HEAD + "</head>"))
 
     def api_deck_next(col, body, request):
         return {**next_card(col, request.path_params["did"]), "media": media_base(signed_in(request))}
+
+    def api_deck_review_active(col, body, request):
+        review_id = body.get("id") if isinstance(body, dict) else None
+        if not isinstance(review_id, str) or not REVIEW_ID_RE.fullmatch(review_id):
+            return JSONResponse({"error": "bad review id"}, status_code=400)
+        store.review_heartbeat(signed_in(request), review_id)
+        return {"ok": True}
+
+    async def api_deck_review_end(request: Request):
+        user = signed_in(request)
+        if not user:
+            return JSONResponse({"error": "signed out"}, status_code=401)
+        try:
+            body = await request.json()
+        except Exception:
+            return JSONResponse({"error": "bad review id"}, status_code=400)
+        review_id = body.get("id") if isinstance(body, dict) else None
+        if not isinstance(review_id, str) or not REVIEW_ID_RE.fullmatch(review_id):
+            return JSONResponse({"error": "bad review id"}, status_code=400)
+
+        def end_review():
+            with store.open_col(user):
+                store.review_end(user, review_id)
+        await run_in_threadpool(end_review)
+        return JSONResponse({"ok": True})
 
     def api_deck_answer(col, body, request):
         rating, cid = body.get("rating"), body.get("cid")
@@ -425,7 +474,7 @@ def create_app(settings: Settings) -> Starlette:
 
     def inner_page(user: str, title: str, body: str) -> str:
         return SHELL.format(lang="en", title=f"Anki Dashboard · {title}", banner=NAV.format(back=BACK, user=html.escape(user)),
-                            body=body, shim="", footer=footer)
+                            body=body, shim="", footer=app_footer(user))
 
     def settings_html(user: str, body: str) -> str:
         return inner_page(user, "Settings", body)
@@ -646,13 +695,23 @@ def create_app(settings: Settings) -> Starlette:
         user = signed_in(request)
         if not user:
             return JSONResponse({"error": "signed out"}, status_code=401)
+        body = {}
+        if request.headers.get("content-type", "").startswith("application/json"):
+            try:
+                body = await request.json()
+            except Exception:
+                pass
+        review_id = body.get("review") if isinstance(body, dict) and body.get("force") is True else None
+        if not isinstance(review_id, str) or not REVIEW_ID_RE.fullmatch(review_id):
+            review_id = None
         try:
-            return JSONResponse({"status": await run_in_threadpool(sync, store, settings, user)})
+            status = await run_in_threadpool(sync, store, settings, user, review_id)
+            return JSONResponse({"status": status, "last_synced": store.last_synced(user)})
         except SyncConflict:
-            return JSONResponse({"status": "conflict"})
+            return JSONResponse({"status": "conflict", "last_synced": store.last_synced(user)})
         except Exception:
             log.exception("sync failed for %s", user)
-            return JSONResponse({"status": "offline"})
+            return JSONResponse({"status": "offline", "last_synced": store.last_synced(user)})
 
     @asynccontextmanager
     async def lifespan(app):
@@ -689,6 +748,8 @@ def create_app(settings: Settings) -> Starlette:
             Route("/api/decks/{did:int}/next", api(api_deck_next)),
             Route("/api/decks/{did:int}/study", api(api_deck_study), methods=["GET", "POST"]),
             Route("/api/decks/answer", api(api_deck_answer), methods=["POST"]),
+            Route("/api/decks/review/active", api(api_deck_review_active), methods=["POST"]),
+            Route("/api/decks/review/end", api_deck_review_end, methods=["POST"]),
             Route("/api/browse/cards", api(api_browse_cards)),
             Route("/api/cards/bulk", api(api_bulk), methods=["POST"]),
             Route("/api/cards/bulk/undo", api(api_bulk_undo), methods=["POST"]),

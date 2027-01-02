@@ -63,6 +63,62 @@ def _due_deck(store, user):
         col.update_card(card)
 
 
+def test_home_sync_does_not_clear_undo_while_review_is_open(settings):
+    app = create_app(settings)
+    reviewer = TestClient(app)
+    reviewer.post("/login", data={"username": "dev", "password": "pw"})
+    _due_deck(app.state.store, "dev")
+    with app.state.store.open_col("dev") as col:
+        did = col.decks.id_for_name("Due Deck")
+
+    assert reviewer.post("/api/decks/review/active", json={"id": "review-tab"}).status_code == 200
+    card = reviewer.get(f"/api/decks/{did}/next").json()["card"]
+    assert reviewer.post("/api/decks/answer", json={"cid": card["cid"], "rating": 3, "ms": 1000}).status_code == 200
+
+    another_tab = TestClient(app)
+    another_tab.cookies.update(reviewer.cookies)
+    home = another_tab.get("/")
+    assert "Sync paused while review is open." in home.text
+    with app.state.store.open_col("dev") as col:
+        assert col.undo_status().undo == col.tr.actions_answer_card()
+
+    closed = reviewer.post("/api/decks/review/end", json={"id": "review-tab"})
+    assert closed.status_code == 200
+    another_tab.get("/")
+    with app.state.store.open_col("dev") as col:
+        assert not col.undo_status().undo
+
+
+def test_review_answer_protects_undo_without_a_heartbeat(settings):
+    app = create_app(settings)
+    with TestClient(app) as client:
+        client.post("/login", data={"username": "dev", "password": "pw"})
+        _due_deck(app.state.store, "dev")
+        with app.state.store.open_col("dev") as col:
+            did = col.decks.id_for_name("Due Deck")
+        card = client.get(f"/api/decks/{did}/next").json()["card"]
+
+        answer = client.post("/api/decks/answer", headers={"X-Review-Id": "review-tab"}, json={
+            "cid": card["cid"], "rating": 3, "ms": 1000,
+        })
+        assert answer.is_success
+        assert client.post("/api/sync").json()["status"] == "deferred"
+        with app.state.store.open_col("dev") as col:
+            assert col.undo_status().undo == col.tr.actions_answer_card()
+
+
+def test_late_review_heartbeat_does_not_pause_sync_again(settings):
+    app = create_app(settings)
+    with TestClient(app) as client:
+        client.post("/login", data={"username": "dev", "password": "pw"})
+        tab = {"id": "review-tab"}
+        client.post("/api/decks/review/active", json=tab).raise_for_status()
+        client.post("/api/decks/review/end", json=tab).raise_for_status()
+        client.post("/api/decks/review/active", json=tab).raise_for_status()
+
+        assert client.post("/api/sync").json()["status"] == "none"
+
+
 def test_subdecks_with_their_own_note_type(settings, tmp_path):
     def japanese(col):
         mm = col.models

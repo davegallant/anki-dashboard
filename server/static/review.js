@@ -6,10 +6,18 @@
   const bar = document.getElementById("bar");
   const doneBox = document.getElementById("done");
   const el = (id) => document.getElementById(id);
-  let cur = null, media = "/media/", t0 = 0, answered = 0, revealed = false, busy = false;
+  const newReviewId = () => crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  let reviewId = newReviewId();
+  let cur = null, media = "/media/", t0 = 0, revealed = false, busy = false;
 
-  async function api(path, body) {
-    const init = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  async function api(path, body, id = reviewId) {
+    const headers = id ? { "X-Review-Id": id } : {};
+    const init = { headers };
+    if (body !== undefined) {
+      headers["Content-Type"] = "application/json";
+      init.method = "POST";
+      init.body = JSON.stringify(body);
+    }
     const r = await fetch(path, init);
     if (r.status === 401) { location.href = "/login"; throw new Error("signed out"); }
     if (!r.ok) {
@@ -50,6 +58,7 @@
     revealed = false;
     showFlag();
     el("menu").classList.toggle("none", !cur);
+    el("decks").href = cur ? "/" : "/?review=finished";
     if (!cur) {
       frame.hidden = true; doneBox.hidden = false; bar.replaceChildren();
       el("morekind").hidden = !r.more;
@@ -106,12 +115,29 @@
     const cid = cur.cid, ms = Date.now() - t0;
     return step(async () => {
       cur = null;
-      // Syncing clears Anki's undo history, so it goes before the answer: the last one can always be undone.
-      if (answered && answered % 10 === 0) await api("/api/sync", {}).catch(() => {});
       await api("/api/decks/answer", { cid, rating, ms });
-      answered++;
     });
   }
+
+  async function manualSync() {
+    if (busy) return;
+    busy = true;
+    window.syncWidget.setPending(true);
+    try {
+      const result = await window.syncWidget.requestSync({ force: true, review: reviewId });
+      if (window.syncWidget.reportResult(result.status, true)) {
+        el("undo").disabled = true;
+        await load();
+      }
+    } catch (e) {
+      console.error(e);
+      window.syncWidget.reportResult("offline");
+    } finally {
+      window.syncWidget.setPending(false);
+      busy = false;
+    }
+  }
+  window.reviewManualSync = manualSync;
 
   function undo() {
     if (el("undo").disabled) return;
@@ -190,7 +216,7 @@
     showFlag();
     el("undo").disabled = false;
     await (revealed ? showBack(cur) : render(cur, question, true, media));
-  });
+  }, () => reviewId);
   editor.box.addEventListener("close", () => document.activeElement.blur());
   async function editNote() {
     closeMenu();
@@ -316,6 +342,7 @@
 
   function onKey(e) {
     if (e.altKey || document.querySelector("dialog[open]")) return;
+    if (e.target === el("sync")) return;
     if (e.ctrlKey || e.metaKey) { if (e.key === "z") { e.preventDefault(); undo(); } }
     else if (e.key === "Escape") closeMenu();
     else if (e.key === "r") { e.preventDefault(); replay(); }
@@ -331,7 +358,37 @@
     else if (revealed && /^[1-4]$/.test(e.key)) { e.preventDefault(); answer(Number(e.key)); }
   }
   addEventListener("keydown", onKey);
-  addEventListener("pagehide", () => navigator.sendBeacon && navigator.sendBeacon("/api/sync"));
 
-  load();
+  let holdingReview, reviewHeartbeat;
+  async function holdReview() {
+    const id = reviewId;
+    if (holdingReview === id) return;
+    holdingReview = id;
+    try { await api("/api/decks/review/active", { id }, null); }
+    catch (e) { console.error(e); }
+    finally { if (holdingReview === id) holdingReview = undefined; }
+  }
+  function startReview() {
+    reviewHeartbeat = setInterval(holdReview, 30_000);
+    holdReview();
+    load();
+  }
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && reviewHeartbeat) holdReview(); });
+  addEventListener("pageshow", (event) => {
+    if (event.persisted) {
+      reviewId = newReviewId();
+      startReview();
+    }
+  });
+  addEventListener("pagehide", () => {
+    clearInterval(reviewHeartbeat);
+    reviewHeartbeat = undefined;
+    const body = new Blob([JSON.stringify({ id: reviewId })], { type: "application/json" });
+    if (!navigator.sendBeacon || !navigator.sendBeacon("/api/decks/review/end", body)) {
+      fetch("/api/decks/review/end", { method: "POST", headers: { "Content-Type": "application/json" },
+        body, keepalive: true }).catch(() => {});
+    }
+  });
+
+  startReview();
 })();

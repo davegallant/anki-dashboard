@@ -264,6 +264,14 @@ def test_add_deck_sync_failure_still_adds(tmp_path, settings, dev, monkeypatch):
     assert add_deck(dev, settings, "dev", Job(), path) == "Added Kaishi Test (2 cards); it will sync later."
 
 
+def test_add_deck_reports_deferred_sync(tmp_path, settings, dev):
+    dev.review_heartbeat("dev", "review-tab")
+    path = temp_path(settings, "dev")
+    shutil.copy(make_apkg(tmp_path), path)
+
+    assert add_deck(dev, settings, "dev", Job(), path) == "Added Kaishi Test (2 cards); it will sync later."
+
+
 def test_add_deck_bad_file_cleans_up(settings, dev):
     path = temp_path(settings, "dev")
     path.write_text("hello")

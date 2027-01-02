@@ -28,10 +28,29 @@ def test_bad_password(settings):
 def test_new_account_gets_nothing_added(settings):
     store = ProfileStore(settings)
     login(store, settings, "dev", "pw")
+    assert store.last_synced("dev") is None
     sync(store, settings, "dev")
+    first_sync = store.last_synced("dev")
+    assert isinstance(first_sync, int)
     with store.open_col("dev") as col:
         assert col.note_count() == 0
     assert sync(store, settings, "dev") == "none"
+    assert store.last_synced("dev") >= first_sync
+
+
+@pytest.mark.parametrize("operation", ["record_sync", "media_sync_status"])
+def test_collection_sync_still_succeeds_after_a_followup_failure(settings, monkeypatch, operation):
+    store = ProfileStore(settings)
+    login(store, settings, "dev", "pw")
+
+    def unavailable(*args):
+        raise OSError("unavailable")
+
+    monkeypatch.setattr(store if operation == "record_sync" else Collection, operation, unavailable)
+    try:
+        assert sync(store, settings, "dev") == "none"
+    finally:
+        store.close_all()
 
 
 def test_existing_account_downloads(settings, tmp_path):
@@ -49,6 +68,7 @@ def test_full_sync_with_local_changes_is_a_conflict(settings, tmp_path):
     store = ProfileStore(settings)
     login(store, settings, "dev", "pw")
     sync(store, settings, "dev")
+    last_sync = store.last_synced("dev")
     with store.open_col("dev") as col:
         col.mod_schema(check=False)  # forces the next sync to need a full sync
         col.decks.select(col.decks.id_for_name("Spanish"))
@@ -57,6 +77,7 @@ def test_full_sync_with_local_changes_is_a_conflict(settings, tmp_path):
         col.sched.answer_card(col.sched.build_answer(card=card, states=states, rating=CardAnswer.GOOD))
     with pytest.raises(SyncConflict):
         sync(store, settings, "dev")
+    assert store.last_synced("dev") == last_sync
 
 
 def test_full_sync_keeps_unsynced_note_edits(settings, tmp_path):

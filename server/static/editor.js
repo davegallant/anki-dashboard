@@ -2,7 +2,7 @@
 // box for each field's HTML, the tags, and the card as it would look. The HTML is
 // never put in this page, only in the isolated frame from card.js.
 // After a save, onSaved gets the server's new version of the card.
-window.noteEditor = (onSaved) => {
+window.noteEditor = (onSaved, reviewId) => {
   "use strict";
   const box = document.createElement("dialog");
   box.id = "editbox";
@@ -18,9 +18,17 @@ window.noteEditor = (onSaved) => {
   const fieldset = find("fieldset"), err = find(".err"), submit = find("[type=submit]"), side = find(".side");
   const { render, play } = cardFrame(find("iframe"), () => {});
   let cid = 0, fields = [], tags = null, accept = "", back = true, card = null, asked = 0, timer = 0, opening = false;
+  let skipSyncCheck = false;
 
   async function api(path, body) {
-    const r = await fetch(path, body && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const headers = reviewId ? { "X-Review-Id": reviewId() } : {};
+    const init = { headers };
+    if (body !== undefined) {
+      headers["Content-Type"] = "application/json";
+      init.method = "POST";
+      init.body = JSON.stringify(body);
+    }
+    const r = await fetch(path, init);
     return { ok: r.ok, status: r.status, ...(await r.json().catch(() => ({}))) };
   }
 
@@ -70,7 +78,7 @@ window.noteEditor = (onSaved) => {
   function warn(text, confirm = "") {
     err.textContent = text;
     accept = confirm;
-    submit.textContent = confirm ? "Save anyway" : "Save";
+    submit.textContent = confirm || skipSyncCheck ? "Save anyway" : "Save";
   }
 
   async function save() {
@@ -82,9 +90,19 @@ window.noteEditor = (onSaved) => {
     fieldset.disabled = submit.disabled = true;
     let r;
     try {
-      await api("/api/sync", {}).catch(() => {});  // so a change made elsewhere is seen
-      r = await api(`/api/cards/${cid}/note`, body);
+      // A pre-save sync during review could clear Undo. Ask before saving without it.
+      const sync = reviewId ? { status: "deferred" } : await window.syncWidget.requestSync().catch(() => ({}));
+      if (sync.status === "deferred" && !skipSyncCheck) {
+        skipSyncCheck = true;
+        warn("Couldn't check for changes from another device while review is open. Saving may replace those changes.");
+      } else {
+        r = await api(`/api/cards/${cid}/note`, body);
+      }
     } catch (e) { console.error(e); r = { ok: false }; } finally { fieldset.disabled = submit.disabled = false; }
+    if (!r) {
+      focused.focus();
+      return;
+    }
     if (r.ok) {
       box.close();
       return onSaved(r);
@@ -101,6 +119,7 @@ window.noteEditor = (onSaved) => {
   }
 
   fieldset.addEventListener("input", () => {
+    skipSyncCheck = false;
     warn("");
     clearTimeout(timer);
     timer = setTimeout(() => preview().catch(console.error), 200);
@@ -127,6 +146,7 @@ window.noteEditor = (onSaved) => {
   }
   async function load(id) {
     cid = id; fields = []; tags = null; card = null; back = true;
+    skipSyncCheck = false;
     warn("");
     const r = await api(`/api/cards/${cid}/note`).catch(() => ({ ok: false }));
     if (r.status === 401) { location.href = "/login"; return; }

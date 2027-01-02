@@ -7,10 +7,11 @@
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/review.css">
 <link rel="stylesheet" href="/static/editor.css">
+<link rel="stylesheet" href="/static/sync-widget.css">
 </head>
-<body data-did="{did}">
+<body data-did="{did}" data-last-sync="{last_sync}" data-review-page>
 <header>
-  <a href="/" class="tab">← Decks</a>
+  <a href="/" id="decks" class="tab">← Decks</a>
   <h1>{title}</h1>
   <span id="marked" class="flag" title="Marked note" hidden>★</span>
   <span id="flag" class="flag" hidden>⚑</span>
@@ -37,6 +38,11 @@
 <iframe id="card" sandbox="allow-scripts" allow="focus-without-user-activation" title="card"></iframe>
 <div id="done" hidden><p>✅ All done for now</p><button id="custom" class="btn" hidden>Custom study</button></div>
 <footer id="bar"></footer>
+<div id="syncbox" data-last-sync="{last_sync}">
+  <button id="sync" type="button" aria-label="Sync now" title="Sync now; syncing clears Undo">↻</button>
+  <span id="sync-status" role="status" aria-live="polite" title="Syncing clears Undo history."></span>
+</div>
+<div id="sync-toast" role="status" aria-live="polite" aria-atomic="true" hidden></div>
 <dialog id="duebox" aria-labelledby="duetitle"><form method="dialog">
   <h2 id="duetitle">Set due date</h2>
   <label>Days from today<input name="days" value="1" maxlength="9" inputmode="text" autocomplete="off" autofocus></label>
@@ -74,6 +80,7 @@
 </form></dialog>
 <script src="/static/card.js"></script>
 <script src="/static/editor.js"></script>
+<script src="/static/sync-widget.js"></script>
 <script src="/static/review.js"></script>
 </body>
 </html>

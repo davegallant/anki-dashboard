@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import threading
+import time
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from cryptography.fernet import Fernet
 from .settings import Settings
 
 NAME_RE = re.compile(r"^[A-Za-z0-9_.@-]{1,64}$")
+REVIEW_LEASE_SECONDS = 180
 
 
 class ProfileStore:
@@ -25,6 +27,8 @@ class ProfileStore:
         self._locks: dict[str, threading.Lock] = {}
         self._guard = threading.Lock()
         self._cols: dict[str, Collection] = {}
+        self._review_leases: dict[str, dict[str, float]] = {}
+        self._ended_reviews: dict[str, dict[str, float]] = {}
 
     def _dir(self, user: str) -> Path:
         if not NAME_RE.match(user) or user in (".", ".."):
@@ -50,9 +54,66 @@ class ProfileStore:
         # The configured server, not the stored address: the built-in one's port changes, and people move servers.
         return SyncAuth(hkey=d["hkey"], endpoint=self.endpoint)
 
+    def last_synced(self, user: str) -> int | None:
+        try:
+            return int((self._dir(user) / "last-sync").read_text(encoding="ascii"))
+        except (OSError, ValueError):
+            return None
+
+    def record_sync(self, user: str, timestamp: int) -> None:
+        path = self._dir(user) / "last-sync"
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(str(timestamp), encoding="ascii")
+        temporary.replace(path)
+
     def _lock(self, user: str) -> threading.Lock:
         with self._guard:
             return self._locks.setdefault(user, threading.Lock())
+
+    def review_heartbeat(self, user: str, review_id: str) -> None:
+        """Keep syncs in other tabs from clearing this tab's review undo history."""
+        with self._guard:
+            ended = self._ended_reviews.get(user)
+            now = time.monotonic()
+            if ended and ended.get(review_id, 0) > now:
+                return
+            if ended:
+                ended.pop(review_id, None)
+                if not ended:
+                    self._ended_reviews.pop(user, None)
+            leases = self._review_leases.setdefault(user, {})
+            leases[review_id] = now + REVIEW_LEASE_SECONDS
+
+    def review_end(self, user: str, review_id: str) -> None:
+        with self._guard:
+            self._ended_reviews.setdefault(user, {})[review_id] = time.monotonic() + REVIEW_LEASE_SECONDS
+            leases = self._review_leases.get(user)
+            if leases is None:
+                return
+            leases.pop(review_id, None)
+            if not leases:
+                self._review_leases.pop(user, None)
+
+    def review_active(self, user: str, except_id: str | None = None) -> bool:
+        now = time.monotonic()
+        with self._guard:
+            leases = self._review_leases.get(user)
+            ended = self._ended_reviews.get(user)
+            if ended is not None:
+                for review_id, until in list(ended.items()):
+                    if until <= now:
+                        del ended[review_id]
+                if not ended:
+                    self._ended_reviews.pop(user, None)
+            if leases is None:
+                return False
+            for review_id, until in list(leases.items()):
+                if until <= now:
+                    del leases[review_id]
+            if not leases:
+                self._review_leases.pop(user, None)
+                return False
+            return any(review_id != except_id for review_id in leases)
 
     def media_dir(self, user: str) -> Path:
         return self._dir(user) / "collection.media"

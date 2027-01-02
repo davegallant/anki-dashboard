@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 
 from anki.collection import Collection
@@ -10,6 +11,7 @@ from .profiles import ProfileStore
 from .settings import Settings
 
 NO_CHANGES, NORMAL_SYNC, FULL_SYNC, FULL_DOWNLOAD, FULL_UPLOAD = 0, 1, 2, 3, 4
+log = logging.getLogger(__name__)
 
 
 class SyncConflict(Exception):
@@ -50,12 +52,21 @@ def _unsynced_work(col: Collection) -> bool:
     return any(col.db.scalar(f"select 1 from {table} where usn = -1 limit 1") for table in ("revlog", "notes"))
 
 
-def sync(store: ProfileStore, settings: Settings, user: str) -> str:
+def sync(store: ProfileStore, settings: Settings, user: str, review_id: str | None = None) -> str:
     """Sync the collection, then start a background media sync."""
     auth = store.auth(user)
     with store.open_col(user) as col:
+        if store.review_active(user, except_id=review_id):
+            return "deferred"
         result = _sync_collection(col, auth, settings, user)
-        _start_media(col, auth)
+        try:
+            store.record_sync(user, int(time.time() * 1000))
+        except OSError:
+            log.exception("could not record the last collection sync for %s", user)
+        try:
+            _start_media(col, auth)
+        except Exception:
+            log.exception("could not start media sync for %s", user)
         return result
 
 

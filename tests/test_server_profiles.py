@@ -25,6 +25,18 @@ def test_open_col_is_exclusive(settings):
     assert order == ["first", "second"]
 
 
+def test_ended_review_ignores_late_heartbeats_but_a_new_review_can_open(settings):
+    store = ProfileStore(settings)
+    store.review_heartbeat("dev", "review-1")
+    store.review_end("dev", "review-1")
+
+    store.review_heartbeat("dev", "review-1")
+    assert not store.review_active("dev")
+
+    store.review_heartbeat("dev", "review-2")
+    assert store.review_active("dev")
+
+
 def test_rejects_unsafe_usernames(settings):
     import pytest
     with pytest.raises(ValueError):

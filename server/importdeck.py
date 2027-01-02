@@ -255,8 +255,8 @@ def add_deck(store: ProfileStore, settings: Settings, user: str, job: Job, path:
         path.unlink(missing_ok=True)
     job.stage = "syncing"
     try:
-        sync(store, settings, user)  # also starts the media sync that uploads the deck's media
+        status = sync(store, settings, user)  # also starts uploading the deck's media
     except Exception:
         log.exception("sync after deck import failed for %s", user)
         return added.message(later=True)
-    return added.message()
+    return added.message(later=status == "deferred")

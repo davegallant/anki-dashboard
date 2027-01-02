@@ -60,7 +60,7 @@
       const status = row(card.cid)?.querySelector(".status");
       if (status) status.textContent = r.status;
       if (cur === card) el("suspend").textContent = card.suspended ? "Unsuspend" : "Suspend";
-      api("/api/sync", {}).catch(() => {});
+      window.syncWidget.requestSync().catch(() => {});
     } finally { el("suspend").disabled = false; }
   });
 
@@ -76,7 +76,7 @@
     }
     const mine = ++asked, card = await api(`/api/cards/${cid}`);
     if (mine === asked) { cur = card; await show(); }
-    api("/api/sync", {}).catch(() => {});
+    window.syncWidget.requestSync().catch(() => {});
   });
   function edit() { if (cur) editor.open(cur.cid).catch(console.error); }
   el("edit").addEventListener("click", edit);
@@ -90,7 +90,7 @@
   addEventListener("keydown", (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT)$/.test(e.target.tagName)) return;
     // Space on a button in the preview presses it, as usual; on a list row it flips the card.
-    if (e.key === " " && e.target.closest("#preview button")) return;
+    if (e.key === " " && e.target.closest("#preview button, #sync")) return;
     if (onKey(e.key)) e.preventDefault();
   });
   document.querySelector(".browse select").addEventListener("change", (e) => e.target.form.submit());
